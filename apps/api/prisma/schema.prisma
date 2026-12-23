@@ -490,3 +490,20 @@ model LogCliente {
 
   @@index([creadoEn])
 }
+
+/// Existencia fijada desde el central (pantalla Editar producto). Se replica a las tiendas como dato maestro;
+/// la tienda de `sucursalId` la aplica como un conteo (movimiento AJUSTE con referenciaId = id) al sincronizar.
+/// Aplicada = existe una auditoría "inventario.conteo" con entidadId = id.
+model AjusteRemoto {
+  id         String   @id @db.Uuid
+  sucursalId String   @db.Uuid
+  productoId String   @db.Uuid
+  contado    Decimal  @db.Decimal(12, 3)
+  motivo     String?
+  usuarioId  String   @db.Uuid
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([updatedAt, id])
+  @@index([sucursalId, productoId])
+}

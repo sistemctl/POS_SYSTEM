@@ -21,7 +21,13 @@ export const COLUMNAS = [
   'stock_minimo',
   'favorito',
   'activo',
+  'stock',
+  'precio_caja',
+  'stock_cajas',
 ] as const;
+
+/** Sufijo del SKU del producto "caja" que acompaña a un producto (se vende la caja completa) */
+export const SUFIJO_CAJA = '-CJA';
 
 /** Nombres alternativos que se aceptan en el encabezado */
 const SINONIMOS: Record<string, (typeof COLUMNAS)[number]> = {
@@ -51,6 +57,25 @@ const SINONIMOS: Record<string, (typeof COLUMNAS)[number]> = {
   linea: 'categoria',
   se_pesa: 'pesable',
   por_peso: 'pesable',
+  unid_cantidad: 'stock',
+  unidades: 'stock',
+  cantidad: 'stock',
+  existencia: 'stock',
+  existencias: 'stock',
+  inventario: 'stock',
+  cant_unidades: 'stock',
+  cantidad_unidades: 'stock',
+  cant: 'stock',
+  stock_actual: 'stock',
+  valor_caja: 'precio_caja',
+  valor_de_caja: 'precio_caja',
+  vr_caja: 'precio_caja',
+  precio_caja_venta: 'precio_caja',
+  precio_por_caja: 'precio_caja',
+  numero_de_caja: 'stock_cajas',
+  numero_de_cajas: 'stock_cajas',
+  cajas: 'stock_cajas',
+  cantidad_cajas: 'stock_cajas',
 };
 
 export const UNIDADES = ['UND', 'KG', 'LB', 'LT', 'PAQ', 'CJA'];
@@ -73,6 +98,16 @@ export interface FilaProducto {
   activo: boolean | null;
   /** codigo de sucursal → precio */
   preciosSucursal: Record<string, string>;
+  /** Fila sin código de barras ni SKU: se identifica por nombre y, si es nueva, recibe un código interno (P00001…) */
+  skuAuto: boolean;
+  /** Cantidad en existencia (la usa la carga de inventario, no la de productos) */
+  stock: string | null;
+  /** Precio de venta de la caja completa: crea/actualiza el producto "<nombre> (caja)" */
+  precioCaja: string | null;
+  /** Cajas en existencia */
+  stockCajas: string | null;
+  /** true en la fila derivada del producto caja (ver filaCaja) */
+  esCaja: boolean;
 }
 
 export interface Problema {
@@ -224,8 +259,8 @@ export function normalizarFilas(
   const { mapa, desconocidas } = mapearEncabezados(encabezados, ctx.sucursales);
   const presentes = new Set(mapa.values());
   const problemas: Problema[] = [];
-  if (!presentes.has('codigo_barras') && !presentes.has('sku')) {
-    problemas.push({ fila: 1, tipo: 'error', mensaje: 'Falta la columna "codigo_barras" o "sku" para identificar los productos' });
+  if (!presentes.has('codigo_barras') && !presentes.has('sku') && !presentes.has('nombre')) {
+    problemas.push({ fila: 1, tipo: 'error', mensaje: 'Falta la columna "codigo_barras", "sku" o "nombre" para identificar los productos' });
     return { filas: [], problemas, columnasIgnoradas: desconocidas };
   }
 
@@ -238,11 +273,11 @@ export function normalizarFilas(
     };
     const p = (col: string, tipo: Problema['tipo'], mensaje: string) => problemas.push({ fila: numFila, columna: col, tipo, mensaje });
 
-    const num = (col: string, opciones: { decimales?: number } = {}): string | null => {
+    const num = (col: string, opciones: { decimales?: number; permitirNegativo?: boolean } = {}): string | null => {
       const v = get(col);
       if (texto(v) === null) return null;
       const n = parsearNumeroLocal(typeof v === 'number' ? v : texto(v), ctx.separadorDecimal);
-      if (n === null || n < 0) {
+      if (n === null || (n < 0 && !opciones.permitirNegativo)) {
         p(col, 'error', `"${texto(v)}" no es un número válido`);
         return null;
       }
@@ -321,9 +356,16 @@ export function normalizarFilas(
       if (v !== null) preciosSucursal[col.slice('precio_suc:'.length)] = v;
     }
 
-    if (!sku && !codigos.length) {
-      p('codigo_barras', 'error', 'Fila sin código de barras ni SKU');
-      return;
+    const skuAuto = !sku && !codigos.length;
+    if (skuAuto) {
+      if (!nombre) {
+        p('codigo_barras', 'error', 'Fila sin código de barras, SKU ni nombre');
+        return;
+      }
+      p('codigo_barras', 'aviso', 'Sin código de barras: se busca por nombre y, si es nuevo, se le asigna un código interno');
+    }
+    if (sku && sku.length > 50 - SUFIJO_CAJA.length && texto(get('precio_caja')) !== null) {
+      p('sku', 'error', `SKU demasiado largo para crear su producto caja (máx. ${50 - SUFIJO_CAJA.length})`);
     }
 
     salida.push({
@@ -344,6 +386,13 @@ export function normalizarFilas(
       favorito: bool('favorito'),
       activo: bool('activo'),
       preciosSucursal,
+      skuAuto,
+      // El catálogo exportado puede traer existencias negativas (ventas sin stock): no deben bloquear la reimportación.
+      // El conteo de inventario rechaza las cantidades negativas por su cuenta.
+      stock: num('stock', { decimales: 3, permitirNegativo: true }),
+      precioCaja: num('precio_caja'),
+      stockCajas: num('stock_cajas', { decimales: 3 }),
+      esCaja: false,
     });
   });
 
@@ -351,6 +400,11 @@ export function normalizarFilas(
   const vistosSku = new Map<string, number>();
   const vistosCod = new Map<string, number>();
   const vistosPlu = new Map<string, number>();
+  const filasPorNombre = new Map<string, number[]>();
+  for (const f of salida) if (f.nombre) {
+    const k = normalizarNombre(f.nombre);
+    filasPorNombre.set(k, [...(filasPorNombre.get(k) ?? []), f.fila]);
+  }
   for (const f of salida) {
     if (f.sku) {
       const k = f.sku.toLowerCase();
@@ -361,6 +415,10 @@ export function normalizarFilas(
       if (vistosCod.has(c) && vistosCod.get(c) !== f.fila) problemas.push({ fila: f.fila, columna: 'codigo_barras', tipo: 'error', mensaje: `Código ${c} repetido (también en la fila ${vistosCod.get(c)})` });
       else vistosCod.set(c, f.fila);
     }
+    if (f.skuAuto && f.nombre) {
+      const otras = filasPorNombre.get(normalizarNombre(f.nombre))!.filter((n) => n !== f.fila);
+      if (otras.length) problemas.push({ fila: f.fila, columna: 'nombre', tipo: 'error', mensaje: `Fila sin código con el mismo nombre que la fila ${otras[0]}: agregue un código para distinguirlas` });
+    }
     if (f.plu) {
       if (vistosPlu.has(f.plu)) problemas.push({ fila: f.fila, columna: 'plu', tipo: 'error', mensaje: `PLU ${f.plu} repetido (también en la fila ${vistosPlu.get(f.plu)})` });
       else vistosPlu.set(f.plu, f.fila);
@@ -368,4 +426,60 @@ export function normalizarFilas(
   }
 
   return { filas: salida, problemas, columnasIgnoradas: desconocidas };
+}
+
+/** Nombre comparable: sin mayúsculas, acentos ni espacios repetidos */
+export function normalizarNombre(n: string): string {
+  return n.normalize('NFD').replace(/[̀-ͯ]/g, '').trim().toLowerCase().replace(/\s+/g, ' ');
+}
+
+/** SKU del producto caja de una fila (null si la fila no tiene código: entonces se identifica por nombre) */
+export function skuCaja(f: Pick<FilaProducto, 'sku' | 'codigos'>): string | null {
+  const base = f.sku ?? f.codigos[0];
+  return base ? base + SUFIJO_CAJA : null;
+}
+
+/**
+ * Fila derivada para el producto "caja" (VALOR CAJA = precio de venta de la caja completa).
+ * Es un producto aparte, con su propio stock, que comparte categoría e impuesto con el producto base.
+ */
+export function filaCaja(f: FilaProducto): FilaProducto | null {
+  // Sin precio de caja y con 0 (o ninguna) caja: la fila no tiene producto caja
+  if (f.precioCaja === null && (f.stockCajas === null || Number(f.stockCajas) === 0)) return null;
+  const sku = skuCaja(f);
+  return {
+    ...f,
+    sku,
+    skuAuto: sku === null,
+    codigos: [],
+    nombre: f.nombre ? `${f.nombre.trim()} (caja)` : null,
+    precio: f.precioCaja,
+    costo: null,
+    unidad: 'CJA',
+    pesable: false,
+    plu: null,
+    stockMinimo: null,
+    favorito: null,
+    activo: null,
+    preciosSucursal: {},
+    stock: f.stockCajas,
+    precioCaja: null,
+    stockCajas: null,
+    esCaja: true,
+  };
+}
+
+/** Índices mínimos para encontrar un producto existente a partir de una fila del archivo */
+export interface IndiceBusqueda<T> {
+  porSku: Map<string, T>;
+  porCodigo: Map<string, T>;
+  porNombre: Map<string, T>;
+}
+
+/** Busca por SKU, luego por cualquiera de sus códigos y, solo si la fila no tiene código, por nombre */
+export function buscarProducto<T>(f: Pick<FilaProducto, 'sku' | 'codigos' | 'nombre' | 'skuAuto'>, idx: IndiceBusqueda<T>): T | undefined {
+  let e = f.sku ? idx.porSku.get(f.sku.toLowerCase()) : undefined;
+  if (!e) for (const c of f.codigos) if ((e = idx.porCodigo.get(c))) break;
+  if (!e && f.skuAuto && f.nombre) e = idx.porNombre.get(normalizarNombre(f.nombre));
+  return e;
 }

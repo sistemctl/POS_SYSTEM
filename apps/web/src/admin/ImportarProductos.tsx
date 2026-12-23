@@ -115,6 +115,10 @@ export default function ImportarProductos({ onCerrar, onTerminado }: { onCerrar:
           <div className="rounded-lg bg-sky-50 p-3 text-sky-900">
             Use la plantilla o su propio archivo: se reconocen columnas como <b>codigo_barras</b>, <b>nombre</b> (o descripción), <b>precio</b>,{' '}
             <b>categoria</b>, <b>impuesto</b> (o IVA). Para cambiar precios en masa: exporte el catálogo, edite en Excel y vuelva a importarlo.
+            <br />
+            Las filas sin código de barras reciben un código interno (P00001…). Si el archivo trae <b>precio_caja</b> (o <b>VALOR CAJA</b>) se crea
+            también el producto "… (caja)". Las cantidades (<b>stock</b>, <b>UNID CANTIDAD</b>) se cargan después en la tienda, en Inventario → Cargar
+            conteo desde Excel.
           </div>
           <div className="grid gap-3 md:grid-cols-3">
             {MODOS.map((m) => (

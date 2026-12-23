@@ -3,7 +3,7 @@ import Decimal from 'decimal.js';
 import { denominacionesMoneda, PERMISOS, type TicketData } from '@pos/shared';
 import { get, post } from '../lib/api';
 import { dinero, leerConfig } from '../lib/config';
-import { abrirCajon, imprimirTicket } from '../lib/hardware';
+import { abrirCajon, errorHardware, imprimirTicket } from '../lib/hardware';
 import { imprimirReporteCierre, type ResumenTurno } from '../lib/reporteCierre';
 import { useParametros } from '../store/parametros';
 import { useSesion } from '../store/sesion';
@@ -241,12 +241,18 @@ export function MovimientoCajaModal({ onCerrar }: { onCerrar: () => void }) {
         ids = [r.autorizacionId];
       }
       await post(`/turnos/${turno.id}/movimientos`, { tipo, monto, motivo, autorizacionIds: ids });
-      await abrirCajon();
-      toast.ok(`${tipo === 'RETIRO' ? 'Retiro' : 'Ingreso'} registrado`);
-      onCerrar();
     } catch (e: any) {
-      toast.error(e.message);
+      return toast.error(e.message);
     }
+    // El movimiento ya quedó registrado: si el cajón falla se avisa, pero se cierra la ventana para no repetirlo
+    const texto = tipo === 'RETIRO' ? 'Retiro' : 'Ingreso';
+    try {
+      await abrirCajon();
+      toast.ok(`${texto} registrado`);
+    } catch (e) {
+      toast.error(`${texto} registrado, pero no se pudo abrir el cajón: ${errorHardware(e)}`);
+    }
+    onCerrar();
   };
 
   return (

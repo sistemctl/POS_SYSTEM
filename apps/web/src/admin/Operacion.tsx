@@ -8,6 +8,7 @@ import { Boton, Campo, inputCls, Modal, NumPad, toast } from '../components/ui';
 import { useModoServidor } from './AdminLayout';
 import { imprimirReporteCierre, type ResumenTurno } from '../lib/reporteCierre';
 import { nombreMetodo } from '../pos/metodos';
+import ConteoExcel from './ConteoExcel';
 
 function SelectorProductos({ valor, onChange }: { valor: string[]; onChange: (v: string[]) => void }) {
   const [buscar, setBuscar] = useState('');
@@ -226,6 +227,7 @@ export function Inventario() {
   const [costo, setCosto] = useState('');
   const [nota, setNota] = useState('');
   const [guardando, setGuardando] = useState(false);
+  const [conteoExcel, setConteoExcel] = useState(false);
   const buscarRef = useRef<HTMLInputElement>(null);
 
   const cargar = async (texto = buscar, abrirSiUnico = false) => {
@@ -303,6 +305,7 @@ export function Inventario() {
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-3">
         <h1 className="flex-1 text-2xl font-bold">Inventario</h1>
+        {puedeAjustar && <Boton onClick={() => setConteoExcel(true)}>📄 Cargar conteo desde Excel</Boton>}
         {puedeComprar && (
           <Boton variante="primario" onClick={() => nav('/admin/recibir')}>
             📦 Recibir mercancía
@@ -457,6 +460,7 @@ export function Inventario() {
           )}
         </Modal>
       )}
+      {conteoExcel && <ConteoExcel onCerrar={() => setConteoExcel(false)} onTerminado={() => cargar()} />}
     </div>
   );
 }

@@ -14,6 +14,8 @@ export const TABLAS_MAESTRAS: { tabla: string; omitir?: string[] }[] = [
   { tabla: 'precioSucursal' },
   { tabla: 'promocion' },
   { tabla: 'parametros' },
+  // Existencias fijadas desde el central: cada tienda aplica solo las de su sucursal
+  { tabla: 'ajusteRemoto' },
 ];
 
 export const LIMITE_PULL = 500;

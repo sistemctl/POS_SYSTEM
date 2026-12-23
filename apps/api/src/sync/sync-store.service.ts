@@ -48,6 +48,8 @@ export class SyncStoreService implements OnApplicationBootstrap, OnModuleDestroy
   private online = false;
   /** Proveedor del último estado de backup (inyectado por BackupService para evitar dependencia circular) */
   backupInfo: () => Promise<{ fecha: string | null; ok: boolean | null }> = async () => ({ fecha: null, ok: null });
+  /** Se ejecuta tras bajar cambios del central (InventarioService aplica las existencias fijadas desde el central) */
+  despuesDelPull: () => Promise<void> = async () => undefined;
 
   constructor(
     private readonly config: AppConfig,
@@ -93,6 +95,8 @@ export class SyncStoreService implements OnApplicationBootstrap, OnModuleDestroy
     this.corriendo = true;
     try {
       await this.pull();
+      // Antes del push: así los movimientos que genere suben en este mismo ciclo
+      await this.despuesDelPull().catch((e) => this.log.error(`Ajustes desde el central: ${e.message}`));
       await this.push();
       if (!this.online) this.log.log('Conexión con el central restablecida');
       this.online = true;

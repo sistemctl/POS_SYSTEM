@@ -7,6 +7,19 @@ import { parametros, useParametros } from '../store/parametros';
 import { usePermiso } from '../store/sesion';
 import { Boton, Campo, inputCls, Modal, toast } from '../components/ui';
 import ImportarProductos from './ImportarProductos';
+import { useModoServidor } from './AdminLayout';
+
+/** Existencia de un producto en cada tienda (según lo sincronizado al central) */
+interface Existencia {
+  id: string;
+  codigo: string;
+  nombre: string;
+  stock: string;
+  /** Cantidad fijada desde aquí que la tienda aún no aplicó */
+  pendiente: string | null;
+}
+
+const cantidad = (v: string | number) => Number(v).toLocaleString('es', { maximumFractionDigits: 3 });
 
 interface Producto {
   id: string;
@@ -28,6 +41,8 @@ interface Producto {
   codigos: { codigo: string }[];
   precios: { sucursalId: string; precio: string }[];
   categoria?: { nombre: string } | null;
+  /** Existencia (solo en el listado) */
+  stock?: string;
 }
 
 const vacio = {
@@ -62,6 +77,13 @@ export default function Productos() {
   const [importando, setImportando] = useState(false);
   const nav = useNavigate();
   const impuestos = useParametros((s) => s.p.regional.impuestos);
+  // Existencia: se ve y se fija desde el central; cada tienda la aplica al sincronizar
+  const modo = useModoServidor();
+  const verExistencia = usePermiso(PERMISOS.INVENTARIO_VER) && modo === 'central';
+  const ajustarExistencia = usePermiso(PERMISOS.INVENTARIO_AJUSTAR) && modo === 'central';
+  const [existencias, setExistencias] = useState<Existencia[] | null>(null);
+  /** sucursalId → nueva cantidad escrita (vacío = no cambiar) */
+  const [nuevaExistencia, setNuevaExistencia] = useState<Record<string, string>>({});
 
   const cargar = () =>
     get(`/catalogo/productos?buscar=${encodeURIComponent(buscar)}&pagina=${pagina}&porPagina=50&incluirInactivos=true`)
@@ -76,7 +98,20 @@ export default function Productos() {
     get('/sucursales').then(setSucursales);
   }, []);
 
-  const abrir = (p?: Producto) =>
+  const abrir = (p?: Producto) => {
+    setNuevaExistencia({});
+    setExistencias(null);
+    if (verExistencia) {
+      if (p)
+        get<Existencia[]>(`/inventario/existencias/${p.id}`)
+          .then(setExistencias)
+          .catch((e) => toast.error(e.message));
+      else setExistencias(sucursales.map((s) => ({ id: s.id, codigo: s.codigo, nombre: s.nombre, stock: '0', pendiente: null })));
+    }
+    abrirFormulario(p);
+  };
+
+  const abrirFormulario = (p?: Producto) =>
     setEditando({
       id: p?.id ?? null,
       f: p
@@ -103,17 +138,36 @@ export default function Productos() {
       ...f,
       plu: f.plu || null,
       color: f.color || null,
+      // Campos opcionales borrados en el formulario = 0 (antes daban "costo Número inválido")
+      costo: String(f.costo ?? '').trim() || '0',
+      stockMinimo: String(f.stockMinimo ?? '').trim() || '0',
       codigos: f.codigos.split(/[\n,]/).map((c) => c.trim()).filter(Boolean),
       unidad: f.pesable ? (f.unidad === 'LB' ? 'LB' : 'KG') : f.unidad === 'LB' ? 'UND' : f.unidad,
     };
+    const cambiosExistencia = Object.entries(nuevaExistencia)
+      .filter(([, v]) => v.trim() !== '')
+      .map(([sucursalId, v]) => ({ sucursalId, contado: v.trim().replace(',', '.') }));
+    if (cambiosExistencia.some((c) => !(Number(c.contado) >= 0))) return toast.error('La existencia debe ser un número mayor o igual a 0');
+    let r: any;
     try {
-      const r = editando.id ? await put(`/catalogo/productos/${editando.id}`, body) : await post('/catalogo/productos', body);
-      toast.ok(!editando.id && !f.sku.trim() ? `Producto guardado con el código ${r.sku}` : 'Producto guardado');
-      setEditando(null);
-      cargar();
+      r = editando.id ? await put(`/catalogo/productos/${editando.id}`, body) : await post('/catalogo/productos', body);
     } catch (e: any) {
-      toast.error(e.message);
+      return toast.error(e.message);
     }
+    let msg = !editando.id && !f.sku.trim() ? `Producto guardado con el código ${r.sku}` : 'Producto guardado';
+    if (cambiosExistencia.length) {
+      try {
+        await post(`/inventario/existencias/${r.id ?? editando.id}`, { items: cambiosExistencia });
+        msg += '. La existencia se aplica en la tienda al sincronizar (unos segundos)';
+      } catch (e: any) {
+        toast.error(`Producto guardado, pero la existencia no se pudo enviar: ${e.message}`);
+        setEditando(null);
+        return cargar();
+      }
+    }
+    toast.ok(msg);
+    setEditando(null);
+    cargar();
   };
 
   /** La imagen se sube como archivo (se reduce a 256 px en el servidor) y el producto guarda solo su id */
@@ -195,6 +249,7 @@ export default function Productos() {
             <th>Códigos</th>
             <th className="text-right">Precio</th>
             <th className="text-right">Costo</th>
+            <th className="text-right">Existencia</th>
             <th className="text-center">Estado</th>
           </tr>
         </thead>
@@ -209,6 +264,10 @@ export default function Productos() {
               <td className="font-mono text-sm">{p.codigos.map((c) => c.codigo).join(', ')}</td>
               <td className="text-right">{dinero(p.precio)}</td>
               <td className="text-right text-slate-500">{dinero(p.costo)}</td>
+              <td className={`text-right font-semibold ${Number(p.stock ?? 0) <= Number(p.stockMinimo) ? 'text-red-600' : ''}`}>
+                {Number(p.stock ?? 0).toLocaleString('es', { maximumFractionDigits: 3 })}
+                {p.unidad !== 'UND' && <span className="ml-1 text-xs font-normal text-slate-500">{p.unidad.toLowerCase()}</span>}
+              </td>
               <td className="text-center">{p.activo ? '✔' : <span className="text-red-600">Inactivo</span>}</td>
             </tr>
           ))}
@@ -344,6 +403,37 @@ export default function Productos() {
                 })}
               </div>
             </div>
+            {verExistencia && (
+              <div className="col-span-3 rounded-lg border border-emerald-200 bg-emerald-50 p-3">
+                <div className="mb-2 text-sm font-semibold text-emerald-900">
+                  Existencia {ajustarExistencia && <span className="font-normal">· escriba la cantidad real para corregirla (vacío = no cambiar)</span>}
+                </div>
+                {!existencias ? (
+                  <div className="text-sm text-slate-500">Cargando…</div>
+                ) : (
+                  <div className="grid grid-cols-3 gap-3">
+                    {existencias.map((s) => (
+                      <Campo key={s.id} etiqueta={`${s.nombre}: ${cantidad(s.stock)}${f.unidad !== 'UND' ? ' ' + f.unidad.toLowerCase() : ''}`}>
+                        <input
+                          className={inputCls}
+                          type="number"
+                          min="0"
+                          step="any"
+                          inputMode="decimal"
+                          placeholder={`Nueva cantidad (hoy ${cantidad(s.stock)})`}
+                          disabled={!ajustarExistencia}
+                          value={nuevaExistencia[s.id] ?? ''}
+                          onChange={(e) => setNuevaExistencia((x) => ({ ...x, [s.id]: e.target.value }))}
+                        />
+                        {s.pendiente !== null && (
+                          <div className="mt-1 text-xs text-amber-700">⏳ Pendiente en la tienda: {cantidad(s.pendiente)} (se aplica al sincronizar)</div>
+                        )}
+                      </Campo>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
           </fieldset>
           {gestionar && (
             <div className="mt-5 flex justify-between">

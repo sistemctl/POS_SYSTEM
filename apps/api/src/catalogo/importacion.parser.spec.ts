@@ -1,6 +1,6 @@
 import ExcelJS from 'exceljs';
 import { PRESETS_PAIS } from '@pos/shared';
-import { decodificarTexto, leerArchivo, normalizarFilas, parsearCsv } from './importacion.parser';
+import { buscarProducto, decodificarTexto, filaCaja, leerArchivo, normalizarFilas, normalizarNombre, parsearCsv } from './importacion.parser';
 
 const ctxCO = {
   separadorDecimal: ',' as const,
@@ -58,7 +58,10 @@ describe('normalizarFilas', () => {
       ctxCO,
     );
     const errores = r.problemas.filter((p) => p.tipo === 'error');
-    expect(errores.map((e) => e.fila)).toEqual(expect.arrayContaining([3, 4, 5, 6]));
+    expect(errores.map((e) => e.fila)).toEqual(expect.arrayContaining([3, 4, 6]));
+    // Sin código pero con nombre: no es error, recibirá un código interno
+    expect(errores.some((e) => e.fila === 5)).toBe(false);
+    expect(r.filas.find((f) => f.fila === 5)).toMatchObject({ skuAuto: true, sku: null, codigos: [] });
     expect(errores.find((e) => e.fila === 6)?.mensaje).toMatch(/repetido/);
     expect(r.filas.find((f) => f.fila === 2)?.precio).toBe('1000.00');
   });
@@ -70,7 +73,7 @@ describe('normalizarFilas', () => {
   });
 
   it('exige una columna de identificación', () => {
-    const r = normalizarFilas(['nombre', 'precio'], [['X', '1']], ctxCO);
+    const r = normalizarFilas(['precio', 'costo'], [['1', '1']], ctxCO);
     expect(r.problemas[0].mensaje).toMatch(/codigo_barras/);
   });
 
@@ -78,6 +81,79 @@ describe('normalizarFilas', () => {
     const r = normalizarFilas(['sku', 'precio'], [['A', '1250,6']], ctxCO);
     expect(r.filas[0].precio).toBe('1251.00');
     expect(r.problemas[0].tipo).toBe('aviso');
+  });
+
+  it('acepta stock negativo del catálogo exportado sin marcar error (se reimporta tal cual)', () => {
+    const r = normalizarFilas(['codigo_barras', 'nombre', 'precio', 'stock'], [['7702006203746', 'GEL EGO 25ML', 1300, -4]], ctxCO);
+    expect(r.problemas.filter((p) => p.tipo === 'error')).toEqual([]);
+    expect(r.filas[0]).toMatchObject({ stock: '-4.000' });
+  });
+
+  describe('formato de inventario de tienda (NOMBRE PRODUCTO, UNID CANTIDAD, VALOR CAJA…)', () => {
+    const encTienda = ['NOMBRE PRODUCTO', 'UNID CANTIDAD ', 'PRECIO', 'CODIGO', 'Numero de caja ', 'VALOR CAJA'];
+    const r = normalizarFilas(
+      encTienda,
+      [
+        ['GEL EGO 25ML', 45, 1300, 7702006203746, null, null],
+        ['Don sabor caja x 50 sobre', 600, 100, 7709995000950, 12, 5000],
+        ['Panela el triunfo 250gramo', 40, 2600, null, null, null],
+        ['Platos # 23', null, null, 7808304268101, 10, 6500],
+        ['Salsita color', null, null, null, 5, 2500],
+        ['panela  el Triunfo 250gramo', 3, 2600, null, null, null],
+      ],
+      ctxCO,
+    );
+
+    it('reconoce todas las columnas', () => {
+      expect(r.columnasIgnoradas).toEqual([]);
+      expect(r.filas[0]).toMatchObject({ nombre: 'GEL EGO 25ML', codigos: ['7702006203746'], precio: '1300.00', stock: '45.000', skuAuto: false });
+      expect(r.filas[1]).toMatchObject({ precioCaja: '5000.00', stockCajas: '12.000' });
+    });
+
+    it('crea la fila del producto caja', () => {
+      expect(filaCaja(r.filas[0])).toBeNull();
+      expect(filaCaja(r.filas[1])).toMatchObject({
+        sku: '7709995000950-CJA', codigos: [], nombre: 'Don sabor caja x 50 sobre (caja)', precio: '5000.00', unidad: 'CJA', stock: '12.000', esCaja: true, skuAuto: false,
+      });
+      // Sin código: la caja también se identifica por nombre
+      expect(filaCaja(r.filas[4])).toMatchObject({ sku: null, skuAuto: true, nombre: 'Salsita color (caja)', precio: '2500.00' });
+    });
+
+    it('filas sin código: aviso, y error si el nombre se repite', () => {
+      const p3 = r.problemas.filter((p) => p.fila === 4);
+      expect(p3.map((p) => p.tipo).sort()).toEqual(['aviso', 'error']);
+expect(r.problemas.some((p) => p.fila === 2 && p.tipo === 'error')).toBe(false);
+      expect(r.problemas.find((p) => p.fila === 7 && p.tipo === 'error')?.mensaje).toMatch(/mismo nombre que la fila 4/);
+    });
+
+    it('busca por SKU, código y, solo sin código, por nombre', () => {
+      const a = { id: 'a' };
+      const b = { id: 'b' };
+      const idx = { porSku: new Map([['p00001', a]]), porCodigo: new Map([['7702006203746', b]]), porNombre: new Map([[normalizarNombre('Panela el Triunfo 250gramo'), a]]) };
+      expect(buscarProducto(r.filas[0], idx)).toBe(b);
+      expect(buscarProducto(r.filas[2], idx)).toBe(a);
+      expect(buscarProducto({ sku: null, codigos: ['999'], nombre: 'Panela el triunfo 250gramo', skuAuto: false }, idx)).toBeUndefined();
+    });
+  });
+
+  describe('formato con cant_unidades y vr_caja', () => {
+    const encCant = ['codigo_barras', 'sku', 'nombre', 'precio', 'costo', 'impuesto', 'unidad', 'pesable', 'activo', 'marca', 'cant_unidades', 'vr_total', 'vr_caja'];
+    const r = normalizarFilas(
+      encCant,
+      [
+        ['7808304268231', null, 'FKH (C1) KANGUPOR', 350, 229, null, 'UND', 'NO', 'SI', 'KANGUPOR', 400, 109000, null],
+        ['7608354930330', null, 'PLATO KANGUPOR 18 CM X 20 FK-P180', 0, 143, null, 'UND', 'NO', 'SI', 'KANGUPOR', 200, 34000, 4500],
+      ],
+      ctxCO,
+    );
+
+    it('cant_unidades es la existencia y vr_caja el precio de la caja', () => {
+      expect(r.columnasIgnoradas.sort()).toEqual(['marca', 'vr_total']);
+      expect(r.filas[0]).toMatchObject({ stock: '400.000', precioCaja: null, precio: '350.00' });
+      expect(r.filas[1]).toMatchObject({ stock: '200.000', precioCaja: '4500.00', precio: '0.00' });
+      expect(filaCaja(r.filas[0])).toBeNull();
+      expect(filaCaja(r.filas[1])).toMatchObject({ sku: '7608354930330-CJA', precio: '4500.00', stock: null, esCaja: true });
+    });
   });
 });
 

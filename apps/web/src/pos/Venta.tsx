@@ -5,7 +5,7 @@ import { PERMISOS, type CrearVentaResponse, type PagoInput, type ProductoCaja } 
 import { ApiError, del, get, post, put, urlMedia } from '../lib/api';
 import { useParametros } from '../store/parametros';
 import { cantidad as fmtCantidad, dinero, leerConfig } from '../lib/config';
-import { abrirCajon, actualizarVisor, bridge, imprimirTicket } from '../lib/hardware';
+import { abrirCajon, actualizarVisor, bridge, errorHardware, imprimirTicket } from '../lib/hardware';
 import { useCatalogo } from '../store/catalogo';
 import { useSesion, type Turno } from '../store/sesion';
 import { calcularCarrito, useVenta, type DatosVenta } from '../store/venta';
@@ -372,7 +372,7 @@ export default function Venta() {
     { texto: 'Reimprimir último recibo', ayuda: 'Si el cliente pide otra copia', onClick: reimprimirUltima },
     { texto: 'Retiro / ingreso de efectivo', ayuda: 'Sacar o meter dinero al cajón', onClick: () => setModal({ tipo: 'movimiento' }) },
     ...(bridge() && puede(PERMISOS.CAJA_ABRIR_CAJON)
-      ? [{ texto: 'Abrir cajón', ayuda: 'Abre el cajón del dinero', onClick: () => { setModal(null); abrirCajon(); } }]
+      ? [{ texto: 'Abrir cajón', ayuda: 'Abre el cajón del dinero', onClick: () => { setModal(null); abrirCajon().catch((e) => toast.error(`No se pudo abrir el cajón: ${errorHardware(e)}`)); } }]
       : []),
     { texto: 'Ayuda', ayuda: 'Cómo usar la caja y teclas rápidas', atajo: ATAJOS.ayuda, onClick: () => setModal({ tipo: 'ayuda' }) },
     {

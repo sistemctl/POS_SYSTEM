@@ -13,6 +13,7 @@ import { MediaService } from '../media/media.module';
 import { ParametrosService } from '../parametros/parametros.module';
 import { PrismaService, Tx } from '../prisma/prisma.service';
 import { AppConfig } from '../config/app-config';
+import { siguienteSku } from './sku';
 
 const productoInclude = {
   categoria: true,
@@ -269,7 +270,18 @@ export class CatalogoService {
         take: porPagina,
       }),
       this.prisma.producto.count({ where }),
-    ]).then(([items, total]) => ({ items, total }));
+    ]).then(async ([items, total]) => {
+      // Existencia: la de esta tienda o, en el central, la suma de todas las sucursales sincronizadas
+      const saldos = items.length
+        ? await this.prisma.movimientoInventario.groupBy({
+            by: ['productoId'],
+            where: { productoId: { in: items.map((p) => p.id) }, ...(this.config.sucursalId ? { sucursalId: this.config.sucursalId } : {}) },
+            _sum: { cantidad: true },
+          })
+        : [];
+      const stock = new Map(saldos.map((s) => [s.productoId, s._sum.cantidad?.toString() ?? '0']));
+      return { items: items.map((p) => ({ ...p, stock: stock.get(p.id) ?? '0' })), total };
+    });
   }
 
   async obtenerProducto(id: string) {
@@ -284,18 +296,6 @@ export class CatalogoService {
       include: { producto: true },
     });
     if (dup) throw new BadRequestException(`El código ${dup.codigo} ya está asignado a "${dup.producto.nombre}"`);
-  }
-
-  /**
-   * Siguiente código interno consecutivo (P00001, P00002…). Incluye productos eliminados porque el SKU
-   * es único en toda la tabla. El bloqueo evita que dos altas simultáneas reciban el mismo número.
-   */
-  private async siguienteSku(tx: Tx): Promise<string> {
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('producto_sku_auto'))`;
-    const [r] = await tx.$queryRaw<{ max: number | null }[]>`
-      SELECT MAX(CAST(SUBSTRING(sku FROM 2) AS INTEGER)) AS max
-      FROM "Producto" WHERE sku ~ '^P[0-9]{1,9}$'`;
-    return `P${String((r?.max ?? 0) + 1).padStart(5, '0')}`;
   }
 
   async guardarProducto(id: string | null, d: ProductoInput) {
@@ -342,7 +342,7 @@ export class CatalogoService {
       if (id) {
         await tx.producto.update({ where: { id }, data });
       } else {
-        if (!data.sku) data.sku = await this.siguienteSku(tx);
+        if (!data.sku) data.sku = await siguienteSku(tx);
         await tx.producto.create({ data: { id: productoId, ...data } });
       }
       // Códigos: borrado lógico de los que ya no están (para que la baja se replique a las tiendas)

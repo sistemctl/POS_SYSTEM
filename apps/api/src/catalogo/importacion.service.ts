@@ -5,7 +5,8 @@ import { newId } from '@pos/shared';
 import { AuditoriaService } from '../auditoria/auditoria.service';
 import { ParametrosService } from '../parametros/parametros.module';
 import { PrismaService } from '../prisma/prisma.service';
-import { COLUMNAS, FilaProducto, leerArchivo, normalizarFilas, Problema, UNIDADES } from './importacion.parser';
+import { buscarProducto, COLUMNAS, FilaProducto, filaCaja, leerArchivo, normalizarFilas, normalizarNombre, Problema, UNIDADES } from './importacion.parser';
+import { reservarSkus, siguienteSku } from './sku';
 
 export type ModoImportacion = 'TODO' | 'CREAR' | 'PRECIOS';
 
@@ -86,6 +87,7 @@ export class ImportacionService {
     const porSku = new Map<string, Existente>();
     const porCodigo = new Map<string, Existente>();
     const porPlu = new Map<string, Existente>();
+    const porNombre = new Map<string, Existente>();
     for (const p of productos) {
       const e: Existente = {
         id: p.id,
@@ -109,10 +111,11 @@ export class ImportacionService {
       porSku.set(e.sku.toLowerCase(), e);
       for (const c of e.codigos) porCodigo.set(c, e);
       if (e.plu) porPlu.set(e.plu, e);
+      if (!porNombre.has(normalizarNombre(e.nombre))) porNombre.set(normalizarNombre(e.nombre), e);
     }
     const categoriasPorNombre = new Map(categorias.map((c) => [c.nombre.trim().toLowerCase(), c.id]));
     const sucursalPorCodigo = new Map(sucursales.map((s) => [s.codigo, s.id]));
-    return { porId, porSku, porCodigo, porPlu, categoriasPorNombre, sucursalPorCodigo };
+    return { porId, porSku, porCodigo, porPlu, porNombre, categoriasPorNombre, sucursalPorCodigo };
   }
 
   // ───────── 1. Validar (vista previa, no guarda nada) ─────────
@@ -138,14 +141,19 @@ export class ImportacionService {
     const filasConError = new Set(problemas.filter((p) => p.tipo === 'error').map((p) => p.fila));
     const plan: FilaPlan[] = [];
 
-    for (const f of norm.filas) {
+    // Cada fila puede generar además su producto caja (VALOR CAJA)
+    const filas = norm.filas.flatMap((f) => {
+      const caja = filaCaja(f);
+      return caja ? [f, caja] : [f];
+    });
+
+    for (const f of filas) {
       const p = (columna: string, mensaje: string, tipo: Problema['tipo'] = 'error') => {
         problemas.push({ fila: f.fila, columna, tipo, mensaje });
         if (tipo === 'error') filasConError.add(f.fila);
       };
-      // Identificar el producto: primero por SKU, luego por cualquiera de sus códigos
-      let existente = f.sku ? idx.porSku.get(f.sku.toLowerCase()) : undefined;
-      if (!existente) for (const c of f.codigos) if ((existente = idx.porCodigo.get(c))) break;
+      // Identificar el producto: por SKU, luego por cualquiera de sus códigos y, si la fila no tiene código, por nombre
+      const existente = buscarProducto(f, idx);
 
       for (const c of f.codigos) {
         const dueño = idx.porCodigo.get(c);
@@ -176,8 +184,12 @@ export class ImportacionService {
           plan.push({ f, accion: 'omitir', productoId: null, motivo: 'No existe (modo "solo precios" no crea productos)' });
           continue;
         }
+        if (!f.esCaja && f.precio === null && f.precioCaja !== null) {
+          plan.push({ f, accion: 'omitir', productoId: null, motivo: 'Sin precio por unidad: solo se crea el producto caja' });
+          continue;
+        }
         if (!f.nombre) p('nombre', 'Falta el nombre (obligatorio para productos nuevos)');
-        if (f.precio === null) p('precio', 'Falta el precio (obligatorio para productos nuevos)');
+        if (f.precio === null) p(f.esCaja ? 'precio_caja' : 'precio', `Falta el precio${f.esCaja ? ' de la caja' : ''} (obligatorio para productos nuevos)`);
         accion = 'crear';
       }
       plan.push({ f, accion, productoId: existente?.id ?? null });
@@ -246,7 +258,7 @@ export class ImportacionService {
       muestra: l.plan
         .filter((x) => x.accion === 'crear' || x.accion === 'actualizar')
         .slice(0, 50)
-        .map((x) => ({ fila: x.f.fila, accion: x.accion, sku: x.f.sku, codigos: x.f.codigos, nombre: x.f.nombre, precio: x.f.precio })),
+        .map((x) => ({ fila: x.f.fila, accion: x.accion, sku: x.f.sku ?? (x.f.skuAuto && x.accion === 'crear' ? '(automático)' : null), codigos: x.f.codigos, nombre: x.f.nombre, precio: x.f.precio })),
       procesadas: l.procesadas,
       resultado: l.resultado,
       error: l.error,
@@ -287,17 +299,20 @@ export class ImportacionService {
 
     for (let i = 0; i < aplicables.length; i += TAM_BLOQUE) {
       const bloque = aplicables.slice(i, i + TAM_BLOQUE);
+      // Se agregan a los índices solo cuando la transacción se confirma
+      let creadosBloque: { d: ReturnType<ImportacionService['datosNuevo']>; codigos: string[] }[] = [];
       try {
         await this.prisma.$transaction(
           async (tx) => {
             // Productos nuevos: inserción por lotes (mucho más rápido con miles de filas)
             const nuevos = bloque.filter((x) => x.accion === 'crear');
+            const skusAuto = await reservarSkus(tx, nuevos.filter((x) => !x.f.sku && !x.f.codigos.length).length);
             const productos: ReturnType<ImportacionService['datosNuevo']>[] = [];
             const codigos: Prisma.ProductoCodigoCreateManyInput[] = [];
             const precios: Prisma.PrecioSucursalCreateManyInput[] = [];
             for (const x of nuevos) {
               const categoriaId = await this.asegurarCategoria(tx, x.f, l.modo, idx);
-              const d = this.datosNuevo(x.f, categoriaId ?? null, impDefecto);
+              const d = this.datosNuevo(x.f, categoriaId ?? null, impDefecto, !x.f.sku && !x.f.codigos.length ? skusAuto.shift() : undefined);
               productos.push(d);
               for (const codigo of x.f.codigos) codigos.push({ id: newId(), productoId: d.id, codigo });
               for (const [cod, precio] of Object.entries(x.f.preciosSucursal)) {
@@ -308,12 +323,13 @@ export class ImportacionService {
             if (productos.length) await tx.producto.createMany({ data: productos });
             if (codigos.length) await tx.productoCodigo.createMany({ data: codigos });
             if (precios.length) await tx.precioSucursal.createMany({ data: precios });
-            for (const d of productos) this.registrarNuevo(idx, d, codigos.filter((c) => c.productoId === d.id).map((c) => c.codigo));
+            creadosBloque = productos.map((d) => ({ d, codigos: codigos.filter((c) => c.productoId === d.id).map((c) => c.codigo) }));
             // Actualizaciones: fila por fila (solo cambia lo que trae el archivo)
             for (const x of bloque) if (x.accion === 'actualizar') await this.aplicarFila(tx, x, l.modo, idx, impDefecto);
           },
           { timeout: 120_000 },
         );
+        for (const c of creadosBloque) this.registrarNuevo(idx, c.d, c.codigos);
         for (const x of bloque) x.accion === 'crear' ? res.creados++ : res.actualizados++;
       } catch (e) {
         // Si el bloque falla, se reintenta fila por fila para aislar el problema
@@ -360,11 +376,13 @@ export class ImportacionService {
     return categoriaId;
   }
 
-  private datosNuevo(f: FilaProducto, categoriaId: string | null, impDefecto: { codigo: string; tasa: number }) {
+  private datosNuevo(f: FilaProducto, categoriaId: string | null, impDefecto: { codigo: string; tasa: number }, skuAuto?: string) {
     const pesable = f.pesable ?? false;
+    const sku = f.sku ?? f.codigos[0] ?? skuAuto;
+    if (!sku) throw new Error('Producto sin SKU');
     return {
       id: newId(),
-      sku: f.sku ?? f.codigos[0],
+      sku,
       nombre: f.nombre!,
       categoriaId,
       unidad: pesable ? (f.unidad === 'LB' ? 'LB' : 'KG') : (f.unidad ?? 'UND'),
@@ -391,6 +409,7 @@ export class ImportacionService {
     idx.porSku.set(e.sku.toLowerCase(), e);
     for (const c of codigos) idx.porCodigo.set(c, e);
     if (e.plu) idx.porPlu.set(e.plu, e);
+    if (!idx.porNombre.has(normalizarNombre(e.nombre))) idx.porNombre.set(normalizarNombre(e.nombre), e);
   }
 
   /** Aplica una fila individual (actualizaciones, o creación cuando se reintenta fila por fila tras un error) */
@@ -407,9 +426,10 @@ export class ImportacionService {
 
     let productoId: string;
     if (!existente) {
-      const d = this.datosNuevo(f, categoriaId ?? null, impDefecto);
-      // Si ya se creó en el intento por lotes (y falló otra fila), no duplicar
-      if (idx.porSku.has(d.sku.toLowerCase())) return;
+      // Si ya se creó antes (otra fila del mismo archivo), no duplicar
+      if (buscarProducto(f, idx)) return;
+      const auto = !f.sku && !f.codigos.length;
+      const d = this.datosNuevo(f, categoriaId ?? null, impDefecto, auto ? await siguienteSku(tx) : undefined);
       productoId = d.id;
       await tx.producto.create({ data: d });
       this.registrarNuevo(idx, d, []);
@@ -490,6 +510,9 @@ export class ImportacionService {
         orderBy: { nombre: 'asc' },
       });
       const sucPorId = new Map(sucursales.map((s) => [s.id, s.codigo]));
+      // Existencia = suma de movimientos de inventario de todas las tiendas (el central los recibe por sincronización)
+      const saldos = await this.prisma.movimientoInventario.groupBy({ by: ['productoId'], _sum: { cantidad: true } });
+      const stockPorProducto = new Map(saldos.map((s) => [s.productoId, Number(s._sum.cantidad ?? 0)]));
       for (const p of productos) {
         const fila: Record<string, unknown> = {
           codigo_barras: p.codigos.map((c) => c.codigo).join('|'),
@@ -505,6 +528,7 @@ export class ImportacionService {
           stock_minimo: Number(p.stockMinimo),
           favorito: p.favorito ? 'SI' : 'NO',
           activo: p.activo ? 'SI' : 'NO',
+          stock: stockPorProducto.get(p.id) ?? 0,
         };
         for (const ps of p.precios) fila[`precio_${sucPorId.get(ps.sucursalId)}`] = Number(ps.precio);
         hoja.addRow(fila);
@@ -513,6 +537,7 @@ export class ImportacionService {
       const ej = params.regional.decimales === 0 ? [3500, 2400, 12900] : [3.5, 2.4, 12.9];
       hoja.addRow({ codigo_barras: '7702001000017', sku: '', nombre: 'Gaseosa cola 1.5 L', categoria: 'Bebidas', precio: ej[0], costo: ej[1], impuesto: impDef, unidad: 'UND', pesable: 'NO', favorito: 'NO', activo: 'SI' });
       hoja.addRow({ codigo_barras: '7702001000024|7702001000031', sku: 'ARR-500', nombre: 'Arroz 500 g', categoria: 'Abarrotes', precio: ej[1], costo: ej[1] * 0.8, impuesto: impDef, unidad: 'UND', pesable: 'NO', favorito: 'SI', activo: 'SI' });
+      hoja.addRow({ codigo_barras: '7709995000950', sku: '', nombre: 'Caldo sobre x 50', categoria: 'Abarrotes', precio: ej[0] / 35, impuesto: impDef, unidad: 'UND', pesable: 'NO', favorito: 'NO', activo: 'SI', stock: 600, precio_caja: ej[0] * 1.4, stock_cajas: 12 });
       hoja.addRow({ codigo_barras: '', sku: 'TOMATE', nombre: 'Tomate', categoria: 'Frutas y verduras', precio: ej[2], costo: ej[2] * 0.6, impuesto: params.regional.impuestos.find((i) => i.tasa === 0)?.codigo ?? impDef, unidad: 'KG', pesable: 'SI', plu: '1001', favorito: 'SI', activo: 'SI' });
     }
 
@@ -534,8 +559,12 @@ export class ImportacionService {
       ['favorito', 'SI para mostrarlo en la pantalla de Favoritos de la caja.'],
       ['activo', 'NO para que no se pueda vender.'],
       ['precio_<sucursal>', 'Opcional: precio distinto para una sucursal (use el código de la sucursal, ej. precio_S01).'],
+      ['stock', 'Cantidad en existencia (también: cantidad, unidades, cant_unidades). Al exportar muestra la existencia actual (suma de todas las tiendas). No se usa al importar productos: se carga en la tienda con Inventario → Cargar conteo desde Excel.'],
+      ['precio_caja', 'Opcional (también: valor_caja, vr_caja): precio de venta de la caja completa. Crea el producto "<nombre> (caja)" (SKU <sku>-CJA, unidad CJA).'],
+      ['stock_cajas', 'Cajas en existencia (se cargan con el conteo, igual que stock).'],
       ['', ''],
       ['Cómo se identifica', 'Un producto existente se busca por SKU y, si no, por cualquiera de sus códigos de barras. Las celdas vacías no cambian el valor actual.'],
+      ['Sin código', 'Una fila sin código de barras ni SKU se busca por nombre; si es nueva recibe un código interno (P00001…).'],
       ['Códigos', 'La importación agrega códigos nuevos pero no borra los existentes.'],
       ['CSV', 'También se acepta .csv separado por ; o , con las mismas columnas.'],
     ];

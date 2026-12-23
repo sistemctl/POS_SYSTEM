@@ -45,8 +45,16 @@ export async function api<T = any>(path: string, opts: { method?: string; body?:
       body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
       signal: AbortSignal.timeout(opts.timeout ?? 20_000),
     });
-  } catch {
-    throw new ApiError(0, 'Sin conexión con el servidor de la tienda', null);
+  } catch (e) {
+    // Se mantiene status 0 (sinConexion) en ambos casos para que los reintentos sigan funcionando
+    const tiempoAgotado = e instanceof DOMException && e.name === 'TimeoutError';
+    throw new ApiError(
+      0,
+      tiempoAgotado
+        ? 'El servidor tardó demasiado en responder. Revise si la operación se guardó antes de repetirla.'
+        : 'Sin conexión con el servidor',
+      null,
+    );
   }
   const text = await res.text();
   let body: any = null;

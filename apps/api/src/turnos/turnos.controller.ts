@@ -19,11 +19,15 @@ const movimientoSchema = z.object({
   autorizacionIds: z.array(z.string().uuid()).default([]),
 });
 
-@StoreOperation()
+/**
+ * Abrir, cerrar y mover efectivo solo en la tienda. Consultar turnos (listar / resumen) también en el central,
+ * que los recibe por sincronización (pantalla Administración → Cierres de caja).
+ */
 @Controller('turnos')
 export class TurnosController {
   constructor(private readonly svc: TurnosService) {}
 
+  @StoreOperation()
   @RequirePermission(PERMISOS.VENTA_CREAR)
   @Get('actual')
   async actual(@CurrentUser() u: JwtUser) {
@@ -31,6 +35,7 @@ export class TurnosController {
     return { turno: await this.svc.actual(u.cajaId) };
   }
 
+  @StoreOperation()
   @RequirePermission(PERMISOS.TURNO_ABRIR)
   @Post('abrir')
   abrir(@CurrentUser() u: JwtUser, @Body(new ZodPipe(abrirSchema)) b: z.infer<typeof abrirSchema>) {
@@ -47,6 +52,7 @@ export class TurnosController {
     return r;
   }
 
+  @StoreOperation()
   @RequirePermission(PERMISOS.TURNO_CERRAR)
   @Post(':id/cerrar')
   cerrar(@CurrentUser() u: JwtUser, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(cerrarSchema)) b: z.infer<typeof cerrarSchema>) {
@@ -54,6 +60,7 @@ export class TurnosController {
   }
 
   /** Retiros / ingresos de efectivo. El cajero puede enviar autorización de supervisor. */
+  @StoreOperation()
   @RequirePermission(PERMISOS.VENTA_CREAR)
   @Post(':id/movimientos')
   movimiento(@CurrentUser() u: JwtUser, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(movimientoSchema)) b: z.infer<typeof movimientoSchema>) {

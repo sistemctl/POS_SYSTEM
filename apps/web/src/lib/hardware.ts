@@ -192,6 +192,12 @@ export async function abrirCajon() {
   await bridge()?.drawer.open();
 }
 
+/** Mensaje legible de un error de la app de escritorio (quita el prefijo técnico de Electron) */
+export function errorHardware(e: unknown): string {
+  const m = e instanceof Error ? e.message : String(e);
+  return m.replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
+}
+
 export function actualizarVisor(estado: unknown) {
   bridge()?.display.update(estado);
 }
