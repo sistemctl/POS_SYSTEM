@@ -179,26 +179,73 @@ async function reiniciarEscaner() {
   escaner.iniciar();
 }
 
+// ───────── Actualizaciones: solo los martes, una pregunta por martes ─────────
+/** Día de la semana en que la caja ofrece actualizarse (0 = domingo … 2 = martes) */
+const DIA_ACTUALIZACION = 2;
+/** Archivo aparte de hardware.json (que también escribe la pantalla de configuración) */
+const rutaEstadoActualizacion = () => path.join(app.getPath('userData'), 'actualizaciones.json');
+
+function hoyLocal(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+function ultimaPregunta(): string | null {
+  try {
+    return JSON.parse(readFileSync(rutaEstadoActualizacion(), 'utf8')).ultimaPregunta ?? null;
+  } catch {
+    return null;
+  }
+}
+
+function registrarPregunta(dia: string) {
+  try {
+    writeFileSync(rutaEstadoActualizacion(), JSON.stringify({ ultimaPregunta: dia }));
+  } catch {
+    /* sin permiso de escritura: en el peor caso vuelve a preguntar ese mismo martes */
+  }
+}
+
+/** Es martes y todavía no se le preguntó al cajero hoy */
+const tocaActualizar = () => new Date().getDay() === DIA_ACTUALIZACION && ultimaPregunta() !== hoyLocal();
+
 function configurarActualizaciones() {
   if (!app.isPackaged || !config.servidor) return;
   // Las cajas se actualizan desde el servidor de la tienda (sin internet): http://servidor:3001/updates/
   autoUpdater.setFeedURL({ provider: 'generic', url: `${config.servidor.replace(/\/$/, '')}/updates/` });
   autoUpdater.autoDownload = true;
+  // Si el cajero elige esperar, no se instala al cerrar la caja: se vuelve a ofrecer el próximo martes
+  autoUpdater.autoInstallOnAppQuit = false;
+  let preguntando = false;
   autoUpdater.on('update-downloaded', async (info) => {
-    const r = await dialog.showMessageBox({
+    // La descarga pudo terminar pasada la medianoche, o ya se preguntó hoy
+    if (preguntando || !tocaActualizar()) return;
+    preguntando = true;
+    // Se registra antes de mostrar el aviso: una sola pregunta por martes aunque cierren la caja sin responder
+    registrarPregunta(hoyLocal());
+    const opciones: Electron.MessageBoxOptions = {
       type: 'info',
-      buttons: ['Reiniciar ahora', 'Más tarde'],
-      message: `Hay una nueva versión (${info.version}). Se instalará al reiniciar.`,
-    });
+      buttons: ['Actualizar ahora', 'El próximo martes'],
+      // Botón por defecto = esperar: un Enter del escáner no debe reiniciar la caja en plena venta
+      defaultId: 1,
+      cancelId: 1,
+      title: 'Actualización de la caja',
+      message: `Hay una nueva versión de la caja (${info.version}).`,
+      detail: 'La caja se cerrará unos segundos para instalarla. Si elige "El próximo martes", se le volverá a preguntar ese día.',
+    };
+    const r = ventana ? await dialog.showMessageBox(ventana, opciones) : await dialog.showMessageBox(opciones);
+    preguntando = false;
     if (r.response === 0) {
       config.kiosco = false;
       autoUpdater.quitAndInstall();
     }
   });
+  const consultar = () => (tocaActualizar() ? autoUpdater.checkForUpdates() : Promise.resolve(null));
   // Si el servidor de tienda aún está arrancando, reintentar cada 2 min hasta poder consultarlo
-  const primera = () => autoUpdater.checkForUpdates().catch(() => setTimeout(primera, 2 * 60 * 1000));
+  const primera = () => consultar().catch(() => setTimeout(primera, 2 * 60 * 1000));
   primera();
-  setInterval(() => autoUpdater.checkForUpdates().catch(() => undefined), 60 * 60 * 1000);
+  // Cada hora: solo consulta si es martes y aún no se preguntó (no descarga nada los demás días)
+  setInterval(() => consultar().catch(() => undefined), 60 * 60 * 1000);
 }
 
 // ───────── IPC: hardware ─────────
