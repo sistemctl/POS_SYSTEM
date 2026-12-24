@@ -138,6 +138,7 @@ export function AutorizacionModal() {
             </Boton>
           </div>
           <NumPad
+            codigo
             valor={pin}
             onChange={setPin}
             decimales={false}

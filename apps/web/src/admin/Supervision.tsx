@@ -12,15 +12,38 @@ const hoy = () => {
 
 const NUMERICAS = ['tickets', 'cantidad', 'anuladas'];
 
-function TablaReporte({ titulo, filas, columnas }: { titulo: string; filas: any[]; columnas: [string, string, ((v: any) => string)?][] }) {
+type ColumnaReporte = [clave: string, titulo: string, formato?: (v: any) => string];
+
+/** `destacado`: columna que en celular se muestra grande a la derecha de cada fila */
+function TablaReporte({ titulo, filas, columnas, destacado = 'total' }: { titulo: string; filas: any[]; columnas: ColumnaReporte[]; destacado?: string }) {
+  const texto = (f: any, [k, , fmt]: ColumnaReporte) => (fmt ? fmt(f[k]) : String(f[k] ?? ''));
+  const esNumero = ([k, , fmt]: ColumnaReporte) => !!fmt || NUMERICAS.includes(k);
+  const nombres = columnas.filter((c) => !esNumero(c));
+  const principal = columnas.find(([k]) => k === destacado)!;
+  const resto = columnas.filter((c) => esNumero(c) && c !== principal);
   return (
-    <Tarjeta titulo={titulo} className="min-w-0">
+    <Tarjeta titulo={titulo} className="min-w-0 max-md:[&>div]:-mx-4">
       <Tabla
         filas={filas}
+        movil={(f) => (
+          <>
+            <div className="flex items-baseline justify-between gap-3">
+              <span className="min-w-0 break-words font-medium">{nombres.map((c) => texto(f, c)).join(' · ')}</span>
+              <span className="shrink-0 font-semibold">{texto(f, principal)}</span>
+            </div>
+            <div className="mt-0.5 flex flex-wrap gap-x-3 text-sm text-slate-500">
+              {resto.map((c) => (
+                <span key={c[0]} className="whitespace-nowrap">
+                  {c[1]}: {texto(f, c)}
+                </span>
+              ))}
+            </div>
+          </>
+        )}
         columnas={columnas.map(([k, t, fmt]) => ({
           titulo: t,
-          derecha: !!fmt || NUMERICAS.includes(k),
-          celda: (f: any) => (fmt ? fmt(f[k]) : String(f[k] ?? '')),
+          derecha: esNumero([k, t, fmt]),
+          celda: (f: any) => texto(f, [k, t, fmt]),
         }))}
       />
     </Tarjeta>
@@ -70,12 +93,12 @@ export function Reportes() {
       </EncabezadoPagina>
       {r && (
         <>
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-            <Indicador t="Ventas" v={dinero(total)} />
+          <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
+            <Indicador t="Ventas" v={dinero(total)} className="max-md:col-span-2" />
             <Indicador t="Tickets" v={String(tickets)} />
             <Indicador t="Ticket promedio" v={dinero(tickets ? total / tickets : 0)} />
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
             <TablaReporte titulo="Ventas por día" filas={r.diario} columnas={[['dia', 'Día'], ['tickets', 'Tickets'], ['total', 'Total', m], ['descuento', 'Descuentos', m]]} />
             <TablaReporte titulo="Por forma de pago" filas={r.metodos} columnas={[['metodo', 'Método'], ['cantidad', 'Pagos'], ['total', 'Total', m]]} />
             <TablaReporte titulo="Por cajero" filas={r.cajeros} columnas={[['cajero', 'Cajero'], ['tickets', 'Tickets'], ['anuladas', 'Anuladas'], ['total', 'Total', m]]} />

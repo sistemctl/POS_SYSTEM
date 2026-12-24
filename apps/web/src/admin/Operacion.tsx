@@ -1,15 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
 import { PERMISOS } from '@pos/shared';
-import { del, get, post, put } from '../lib/api';
+import { ApiError, del, get, post, put } from '../lib/api';
 import { dinero } from '../lib/config';
 import { usePermiso } from '../store/sesion';
 import { useNavigate } from 'react-router-dom';
 import { Boton, Campo, EncabezadoPagina, Etiqueta, inputCls, Modal, NumPad, Tabla, toast } from '../components/ui';
-import { IconoCamion, IconoCerrar, IconoHoja, IconoMas, IconoMenos, IconoNumeral } from '../components/iconos';
+import { IconoCamara, IconoCamion, IconoCerrar, IconoHoja, IconoMas, IconoMenos, IconoNumeral } from '../components/iconos';
 import { useModoServidor } from './AdminLayout';
 import { imprimirReporteCierre, type ResumenTurno } from '../lib/reporteCierre';
 import { nombreMetodo } from '../pos/metodos';
 import ConteoExcel from './ConteoExcel';
+import { Camara, pitido } from './AltaRapida';
 
 function SelectorProductos({ valor, onChange }: { valor: string[]; onChange: (v: string[]) => void }) {
   const [buscar, setBuscar] = useState('');
@@ -229,6 +230,9 @@ export function Inventario() {
   const [guardando, setGuardando] = useState(false);
   const [conteoExcel, setConteoExcel] = useState(false);
   const buscarRef = useRef<HTMLInputElement>(null);
+  const [camara, setCamara] = useState(false);
+  /** El producto se abrió con la cámara: al cerrarlo se vuelve a encender para escanear el siguiente */
+  const conCamara = useRef(false);
 
   const cargar = async (texto = buscar, abrirSiUnico = false) => {
     try {
@@ -252,10 +256,35 @@ export function Inventario() {
     setAccion(null);
     setHistorial(null);
   };
+  /** Código leído con la cámara: abre el producto exacto */
+  const escaneado = async (codigo: string) => {
+    setCamara(false);
+    const consultar = (c: string) => get(`/inventario/producto/${encodeURIComponent(c)}`);
+    const noExiste = (e: unknown) => e instanceof ApiError && e.status === 404;
+    try {
+      const p = await consultar(codigo).catch((e) => {
+        // Un mismo UPC se puede leer con 12 dígitos o con un 0 adelante (EAN-13)
+        const otro = /^0\d{12}$/.test(codigo) ? codigo.slice(1) : /^\d{12}$/.test(codigo) ? `0${codigo}` : null;
+        if (!otro || !noExiste(e)) throw e;
+        return consultar(otro);
+      });
+      pitido(true);
+      conCamara.current = true;
+      abrir(p);
+    } catch (e: any) {
+      pitido(false);
+      toast.error(noExiste(e) ? `No existe un producto con el código ${codigo}` : e.message);
+    }
+  };
   const cerrar = () => {
     setProducto(null);
     setAccion(null);
     setHistorial(null);
+    if (conCamara.current) {
+      conCamara.current = false;
+      setCamara(true);
+      return;
+    }
     setTimeout(() => buscarRef.current?.focus(), 50);
   };
   const elegir = (a: Accion) => {
@@ -319,15 +348,28 @@ export function Inventario() {
           </button>
         </div>
       </EncabezadoPagina>
-      <input
-        ref={buscarRef}
-        autoFocus
-        className={`${inputCls} w-full text-xl`}
-        placeholder="Escanee el código o escriba el nombre del producto"
-        value={buscar}
-        onChange={(e) => setBuscar(e.target.value)}
-        onKeyDown={(e) => e.key === 'Enter' && cargar(buscar, true)}
-      />
+      <div>
+        <div className="flex gap-2">
+          <input
+            ref={buscarRef}
+            autoFocus
+            className={`${inputCls} flex-1 text-xl`}
+            placeholder="Escanee el código o escriba el nombre del producto"
+            value={buscar}
+            onChange={(e) => setBuscar(e.target.value)}
+            onKeyDown={(e) => e.key === 'Enter' && cargar(buscar, true)}
+          />
+          <Boton icono={camara ? IconoCerrar : IconoCamara} aria-pressed={camara} onClick={() => setCamara(!camara)}>
+            {camara ? 'Cerrar' : 'Cámara'}
+          </Boton>
+        </div>
+        {camara && (
+          <>
+            <Camara onCodigo={escaneado} />
+            <p className="mt-2 text-center text-sm text-slate-500">Apunte al código de barras del producto</p>
+          </>
+        )}
+      </div>
       {modo === 'central' ? (
         <p className="rounded-xl bg-amber-50 p-3 text-amber-900">
           Aquí ve las existencias de todas las tiendas juntas. Para recibir mercancía, contar o registrar pérdidas, abra esta pantalla en el servidor de la tienda.

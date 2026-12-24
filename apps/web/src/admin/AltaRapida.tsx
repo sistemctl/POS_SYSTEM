@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { PERMISOS } from '@pos/shared';
 import { ApiError, del, get, post, put } from '../lib/api';
 import { dinero } from '../lib/config';
+import { crearLectorCamara } from '../lib/lectorCamara';
 import { useParametros } from '../store/parametros';
 import { usePermiso } from '../store/sesion';
 import { Boton, Campo, EncabezadoPagina, Etiqueta, inputCls, toast } from '../components/ui';
@@ -338,49 +339,49 @@ export default function AltaRapida() {
   );
 }
 
-/** Lector con la cámara (Chrome/Edge en Android y Windows). Requiere HTTPS o localhost. */
+/** Lector con la cámara del celular (Android y iPhone). Requiere HTTPS o localhost. */
 export function Camara({ onCodigo }: { onCodigo: (c: string) => void }) {
   const video = useRef<HTMLVideoElement>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    const BD = (window as any).BarcodeDetector;
-    if (!window.isSecureContext) {
+    if (!window.isSecureContext || !navigator.mediaDevices) {
       setError('La cámara solo funciona con HTTPS. Configure el certificado (scripts\\crear-certificado.ps1) o use un lector Bluetooth.');
       return;
     }
-    if (!BD) {
-      setError('Este navegador no puede leer códigos con la cámara. Use Chrome o Edge actualizados, o un lector Bluetooth.');
-      return;
-    }
     let stream: MediaStream | null = null;
-    let timer: ReturnType<typeof setInterval>;
+    let timer: ReturnType<typeof setTimeout>;
     let activo = true;
-    const detector = new BD({ formats: ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128', 'code_39', 'itf'] });
+    const lector = crearLectorCamara();
+    lector.catch(() => activo && setError('No se pudo cargar el lector de códigos. Revise la conexión e intente de nuevo.'));
     navigator.mediaDevices
-      .getUserMedia({ video: { facingMode: 'environment' } })
+      .getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1280 }, height: { ideal: 720 } } })
       .then((s) => {
         stream = s;
-        if (!video.current || !activo) return;
+        // Se cerró mientras se pedía permiso: apagar la cámara
+        if (!video.current || !activo) return s.getTracks().forEach((t) => t.stop());
         video.current.srcObject = s;
-        video.current.play();
-        timer = setInterval(async () => {
-          if (!video.current || video.current.readyState < 2) return;
+        video.current.play().catch(() => undefined); // se interrumpe si se cierra enseguida
+        // Cada lectura espera a la anterior, para no saturar los celulares lentos
+        const leer = async () => {
           try {
-            const r = await detector.detect(video.current);
-            if (r[0]?.rawValue && activo) {
+            const detectar = await lector;
+            const codigo = video.current && video.current.readyState >= 2 ? await detectar(video.current) : null;
+            if (codigo && activo) {
               activo = false;
-              onCodigo(r[0].rawValue);
+              return onCodigo(codigo);
             }
           } catch {
             /* seguir intentando */
           }
-        }, 250);
+          if (activo) timer = setTimeout(leer, 150);
+        };
+        leer();
       })
-      .catch(() => setError('No se pudo abrir la cámara (permiso denegado o sin cámara).'));
+      .catch(() => activo && setError('No se pudo abrir la cámara (permiso denegado o sin cámara).'));
     return () => {
       activo = false;
-      clearInterval(timer);
+      clearTimeout(timer);
       stream?.getTracks().forEach((t) => t.stop());
     };
   }, []);

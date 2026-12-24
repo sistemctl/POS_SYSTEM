@@ -75,6 +75,20 @@ input[type='radio'] {
   }
 }
 
+/* PIN incorrecto */
+@keyframes temblor {
+  20%, 60% { transform: translateX(-8px); }
+  40%, 80% { transform: translateX(8px); }
+}
+.temblor {
+  animation: temblor 0.35s ease-in-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  .temblor {
+    animation: none;
+  }
+}
+
 /* Línea recién agregada al ticket */
 @keyframes entra-linea {
   from { background-color: color-mix(in srgb, var(--marca) 22%, white); }

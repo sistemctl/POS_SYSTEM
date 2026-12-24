@@ -108,6 +108,16 @@ export default function AdminLayout() {
     window.addEventListener('keydown', h);
     return () => window.removeEventListener('keydown', h);
   }, [menu]);
+  // En la administración se puede ampliar con los dedos; al salir (caja) vuelve a quedar bloqueado
+  useEffect(() => {
+    const meta = document.querySelector<HTMLMetaElement>('meta[name="viewport"]');
+    if (!meta) return;
+    const original = meta.content;
+    meta.content = 'width=device-width, initial-scale=1.0';
+    return () => {
+      meta.content = original;
+    };
+  }, []);
   const [asistenteCerrado, setAsistenteCerrado] = useState(false);
   useEffect(() => {
     if (!usuario) nav('/admin-login');

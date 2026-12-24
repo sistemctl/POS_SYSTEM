@@ -127,6 +127,7 @@ export function NumPad({
   maxLen = 12,
   textoEnter = 'Aceptar',
   varianteEnter = 'primario',
+  codigo = false,
 }: {
   valor: string;
   onChange: (v: string) => void;
@@ -136,6 +137,8 @@ export function NumPad({
   textoEnter?: React.ReactNode;
   /** 'neutro' cuando la ventana ya tiene otro botón principal */
   varianteEnter?: 'primario' | 'neutro';
+  /** PIN o código: conserva los ceros del comienzo */
+  codigo?: boolean;
 }) {
   const tecla = (k: string) => {
     if (k === '⌫') return onChange(valor.slice(0, -1));
@@ -146,7 +149,7 @@ export function NumPad({
     }
     if (valor.length >= maxLen) return;
     if (valor.includes('.') && valor.split('.')[1].length >= 3) return;
-    onChange(valor === '0' ? k : valor + k);
+    onChange(valor === '0' && !codigo ? k : valor + k);
   };
   const teclas = ['7', '8', '9', '4', '5', '6', '1', '2', '3', decimales ? '.' : 'C', '0', '⌫'];
   return (
@@ -220,6 +223,10 @@ export const inputCls = 'h-12 min-w-0 rounded-lg border border-slate-300 bg-whit
 
 // ───── Piezas de página ─────
 
+/** Fila de botones: en celular se desliza de lado hasta el borde (dentro de un contenedor con p-4); en computador baja de línea. */
+export const filaDeslizable =
+  'flex gap-2 md:flex-wrap max-md:-mx-4 max-md:overflow-x-auto max-md:px-4 max-md:[scrollbar-width:none] [&>button]:shrink-0 [&>button]:whitespace-nowrap';
+
 /** Título de la pantalla con sus filtros y botones a la derecha (debajo, en celular). */
 export function EncabezadoPagina({ titulo, ayuda, children }: { titulo: ReactNode; ayuda?: ReactNode; children?: ReactNode }) {
   return (
@@ -245,9 +252,9 @@ export function Tarjeta({ titulo, className = '', children }: { titulo?: ReactNo
 }
 
 /** Cifra importante: ventas, tickets, ganancia… */
-export function Indicador({ t, v, sub, tono }: { t: string; v: string; sub?: string; tono?: 'perdida' }) {
+export function Indicador({ t, v, sub, tono, className = '' }: { t: string; v: string; sub?: string; tono?: 'perdida'; className?: string }) {
   return (
-    <div className="min-w-0 rounded-xl border bg-white p-4">
+    <div className={`min-w-0 rounded-xl border bg-white p-4 max-sm:p-3 ${className}`}>
       <div className="text-sm text-slate-600">{t}</div>
       <div className={`break-words text-xl font-bold sm:text-2xl xl:text-3xl ${tono === 'perdida' ? 'text-red-700' : 'text-slate-900'}`}>{v}</div>
       {sub && <div className="mt-1 text-sm text-slate-500">{sub}</div>}

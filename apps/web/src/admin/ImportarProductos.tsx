@@ -185,9 +185,9 @@ export default function ImportarProductos({ onCerrar, onTerminado }: { onCerrar:
                 <table className="w-full text-left text-sm">
                   <tbody>
                     {problemas.slice(0, 500).map((p, i) => (
-                      <tr key={i} className="border-b">
-                        <td className="w-16 p-2 font-mono">Fila {p.fila}</td>
-                        <td className="w-32">{p.columna}</td>
+                      <tr key={i} className="border-b max-sm:flex max-sm:flex-wrap max-sm:gap-x-3 max-sm:p-2">
+                        <td className="w-16 font-mono max-sm:w-auto sm:p-2">Fila {p.fila}</td>
+                        <td className="w-32 max-sm:w-auto">{p.columna}</td>
                         <td className={p.tipo === 'error' ? 'text-red-700' : 'text-amber-700'}>{p.mensaje}</td>
                       </tr>
                     ))}
@@ -204,10 +204,10 @@ export default function ImportarProductos({ onCerrar, onTerminado }: { onCerrar:
               <table className="mt-2 w-full text-left text-sm [&_td]:pr-3">
                 <tbody>
                   {r.muestra.map((m) => (
-                    <tr key={m.fila} className="border-b">
-                      <td className="p-1">{m.accion === 'crear' ? 'Nuevo' : 'Cambia'}</td>
+                    <tr key={m.fila} className="border-b max-sm:flex max-sm:flex-wrap max-sm:py-2">
+                      <td className="sm:p-1">{m.accion === 'crear' ? 'Nuevo' : 'Cambia'}</td>
                       <td className="font-mono">{m.sku ?? m.codigos[0]}</td>
-                      <td>{m.nombre ?? '(sin cambio de nombre)'}</td>
+                      <td className="max-sm:order-last max-sm:basis-full">{m.nombre ?? '(sin cambio de nombre)'}</td>
                       <td className="text-right">{m.precio ? dinero(m.precio) : ''}</td>
                     </tr>
                   ))}
@@ -216,9 +216,9 @@ export default function ImportarProductos({ onCerrar, onTerminado }: { onCerrar:
             </details>
           )}
 
-          <div className="flex justify-between">
+          <div className="flex flex-wrap justify-between gap-2 max-sm:*:flex-auto">
             <Boton onClick={() => setR(null)}>Elegir otro archivo</Boton>
-            <Boton variante="primario" className="w-64" disabled={!aplicables} onClick={aplicar}>
+            <Boton variante="primario" className="sm:w-64" disabled={!aplicables} onClick={aplicar}>
               Importar {aplicables} productos
             </Boton>
           </div>

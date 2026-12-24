@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { descargar, get } from "../lib/api";
 import { cantidad as fmtCantidad, dinero } from "../lib/config";
-import { Boton, Campo, EncabezadoPagina, Indicador, inputCls, toast } from '../components/ui';
+import { Boton, Campo, EncabezadoPagina, filaDeslizable, Indicador, inputCls, toast, Vacio } from '../components/ui';
 import { IconoDescargar } from '../components/iconos';
 
 /** Margen por debajo de este % se marca como bajo */
@@ -98,6 +98,18 @@ const pct = (v: number | null | undefined) =>
 const gananciaUnidad = (p: FilaProducto) =>
   p.costoPromedio == null ? null : p.precioPromedio - p.costoPromedio;
 
+/** Orden de las tarjetas en celular (en computador se ordena tocando los títulos de la tabla) */
+const ORDENES: { campo: Orden; asc: boolean; t: string }[] = [
+  { campo: "ganancia", asc: false, t: "Mayor ganancia" },
+  { campo: "ganancia", asc: true, t: "Menor ganancia" },
+  { campo: "margen", asc: false, t: "Mayor margen" },
+  { campo: "margen", asc: true, t: "Menor margen" },
+  { campo: "gananciaUnidad", asc: false, t: "Más ganancia c/u" },
+  { campo: "venta", asc: false, t: "Mayor venta" },
+  { campo: "cantidad", asc: false, t: "Más cantidad" },
+  { campo: "producto", asc: true, t: "Nombre (A-Z)" },
+];
+
 /** Atajos de periodo según el modo */
 function atajos(modo: Modo) {
   const hoy = new Date();
@@ -137,26 +149,157 @@ function MargenEtiqueta({
 }) {
   if (margen == null || sinCosto)
     return (
-      <span className="rounded-full bg-slate-100 px-2 py-0.5 text-sm text-slate-600">
+      <span className="whitespace-nowrap rounded-full bg-slate-100 px-2 py-0.5 text-sm text-slate-600">
         ? sin costo
       </span>
     );
   if (margen < 0)
     return (
-      <span className="rounded-full bg-red-100 px-2 py-0.5 text-sm font-bold text-red-700">
+      <span className="whitespace-nowrap rounded-full bg-red-100 px-2 py-0.5 text-sm font-bold text-red-700">
         ▼ {pct(margen)}
       </span>
     );
   if (margen < MARGEN_BAJO)
     return (
-      <span className="rounded-full bg-amber-100 px-2 py-0.5 text-sm font-bold text-amber-900">
+      <span className="whitespace-nowrap rounded-full bg-amber-100 px-2 py-0.5 text-sm font-bold text-amber-900">
         ! {pct(margen)}
       </span>
     );
   return (
-    <span className="rounded-full bg-marca-50 px-2 py-0.5 text-sm font-bold text-marca-800">
+    <span className="whitespace-nowrap rounded-full bg-marca-50 px-2 py-0.5 text-sm font-bold text-marca-800">
       {pct(margen)}
     </span>
+  );
+}
+
+function PrecioActual({ p }: { p: FilaProducto }) {
+  return (
+    <div className="mb-2 text-sm text-slate-600">
+      Precio actual en catálogo:{" "}
+      <b>{dinero(p.precioActual)}</b> · Costo actual:{" "}
+      <b>
+        {p.costoActual > 0
+          ? dinero(p.costoActual)
+          : "sin costo"}
+      </b>
+      {p.costoActual > 0 && p.precioActual > 0 && (
+        <>
+          {" "}
+          · Margen a precio actual:{" "}
+          <b>
+            {pct(
+              ((p.precioActual - p.costoActual) /
+                p.precioActual) *
+                100,
+            )}
+          </b>
+        </>
+      )}
+    </div>
+  );
+}
+
+/** Producto en celular: lo importante a la vista y, al tocarlo, el resto de cifras y sus periodos */
+function TarjetaProducto({
+  p,
+  abierta,
+  onTocar,
+  unidad,
+}: {
+  p: FilaProducto;
+  abierta: boolean;
+  onTocar: () => void;
+  unidad: string;
+}) {
+  const gu = gananciaUnidad(p);
+  const sinCosto = p.costoPromedio == null;
+  const datos: [string, string, boolean?][] = [
+    ["Precio venta", dinero(p.precioPromedio)],
+    ["Precio costo", p.costoPromedio == null ? "—" : dinero(p.costoPromedio)],
+    ["Gana c/u", gu == null ? "—" : dinero(gu), gu != null && gu < 0],
+    ["Recargo", pct(p.recargo)],
+  ];
+  return (
+    <div className={abierta ? "bg-slate-50" : ""}>
+      <button
+        type="button"
+        className="flex w-full items-start gap-3 px-4 py-3 text-left active:bg-slate-100"
+        aria-expanded={abierta}
+        onClick={onTocar}
+      >
+        <span className="min-w-0 flex-1">
+          <span className="block break-words font-semibold">{p.producto}</span>
+          <span className="mt-0.5 block text-sm text-slate-500">
+            {fmtCantidad(p.cantidad, p.unidad)}
+            {p.unidad === "UND" && " und"} · Venta {dinero(p.venta)}
+          </span>
+          {p.ventaSinCosto > 0 && !sinCosto && (
+            <span className="block text-sm text-amber-900">
+              ! parte sin costo
+            </span>
+          )}
+        </span>
+        <span className="flex shrink-0 flex-col items-end gap-1">
+          <span
+            className={`text-lg font-bold leading-6 ${p.ganancia < 0 ? "text-red-700" : ""}`}
+          >
+            {sinCosto ? "—" : dinero(p.ganancia)}
+          </span>
+          <MargenEtiqueta margen={p.margen} sinCosto={sinCosto} />
+        </span>
+      </button>
+      {abierta && (
+        <div className="px-4 pb-4">
+          <dl className="mb-3 grid grid-cols-2 gap-x-4 gap-y-2 rounded-lg border bg-white p-3">
+            {datos.map(([t, v, perdida]) => (
+              <div key={t} className="min-w-0">
+                <dt className="text-sm text-slate-500">{t}</dt>
+                <dd
+                  className={`break-words font-semibold ${perdida ? "text-red-700" : ""}`}
+                >
+                  {v}
+                </dd>
+              </div>
+            ))}
+          </dl>
+          <PrecioActual p={p} />
+          <div className="text-sm text-slate-500">
+            {p.sku} · {p.categoria}
+          </div>
+          {p.periodos.length > 1 && (
+            <div className="mt-3 rounded-lg border bg-white">
+              <div className="px-3 pt-2 text-sm font-semibold text-slate-600">
+                Detalle por {unidad}
+              </div>
+              <div className="divide-y">
+                {p.periodos.map((m) => (
+                  <div key={m.periodo} className="px-3 py-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="min-w-0">{periodoTexto(m.periodo)}</span>
+                      <span
+                        className={`shrink-0 font-semibold ${m.ganancia < 0 ? "text-red-700" : ""}`}
+                      >
+                        {m.costo > 0 ? dinero(m.ganancia) : "—"}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between gap-2 text-sm text-slate-500">
+                      <span className="min-w-0">
+                        {fmtCantidad(m.cantidad, p.unidad)}
+                        {p.unidad === "UND" && " und"} · Venta {dinero(m.venta)}
+                      </span>
+                      <MargenEtiqueta
+                        margen={m.margen}
+                        sinCosto={m.costo === 0}
+                      />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -179,6 +322,8 @@ export default function Margenes() {
     asc: false,
   });
   const [abierto, setAbierto] = useState<string | null>(null);
+  /** Fechas y sucursal desplegadas (solo en celular; en computador siempre se ven) */
+  const [verPeriodo, setVerPeriodo] = useState(false);
 
   const [consultado, setConsultado] = useState<{
     desde: string;
@@ -193,6 +338,7 @@ export default function Margenes() {
         setR(x);
         setConsultado({ desde: d, hasta: h, sucursalId: s });
         setAbierto(null);
+        setVerPeriodo(false);
       })
       .catch((e) => toast.error(e.message))
       .finally(() => setCargando(false));
@@ -388,47 +534,58 @@ export default function Margenes() {
             ))}
           </div>
         </Campo>
-        <Campo etiqueta={modo === "dia" ? "Desde (día)" : "Desde (mes)"}>
-          <input
-            type={modo === "dia" ? "date" : "month"}
-            className={inputCls}
-            value={desde}
-            onChange={(e) => e.target.value && setDesde(e.target.value)}
-          />
-        </Campo>
-        <Campo etiqueta={modo === "dia" ? "Hasta (día)" : "Hasta (mes)"}>
-          <input
-            type={modo === "dia" ? "date" : "month"}
-            className={inputCls}
-            value={hasta}
-            onChange={(e) => e.target.value && setHasta(e.target.value)}
-          />
-        </Campo>
-        <Campo etiqueta="Sucursal">
-          <select
-            className={inputCls}
-            value={sucursalId}
-            onChange={(e) => setSucursalId(e.target.value)}
-          >
-            <option value="">Todas / la mía</option>
-            {sucursales.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.nombre}
-              </option>
-            ))}
-          </select>
-        </Campo>
-        <Boton variante="primario" onClick={() => cargar()} disabled={cargando}>
-          {cargando ? "Consultando…" : "Consultar"}
+        <Boton
+          className="md:hidden"
+          aria-expanded={verPeriodo}
+          onClick={() => setVerPeriodo(!verPeriodo)}
+        >
+          Filtros {verPeriodo ? "▲" : "▼"}
         </Boton>
+        <div
+          className={`${verPeriodo ? "max-md:grid" : "max-md:hidden"} w-full grid-cols-2 items-end gap-2 md:contents ${modo === "mes" ? "max-md:[&>label:nth-child(-n+2)]:col-span-2" : ""}`}
+        >
+          <Campo etiqueta={modo === "dia" ? "Desde (día)" : "Desde (mes)"}>
+            <input
+              type={modo === "dia" ? "date" : "month"}
+              className={inputCls}
+              value={desde}
+              onChange={(e) => e.target.value && setDesde(e.target.value)}
+            />
+          </Campo>
+          <Campo etiqueta={modo === "dia" ? "Hasta (día)" : "Hasta (mes)"}>
+            <input
+              type={modo === "dia" ? "date" : "month"}
+              className={inputCls}
+              value={hasta}
+              onChange={(e) => e.target.value && setHasta(e.target.value)}
+            />
+          </Campo>
+          <Campo etiqueta="Sucursal">
+            <select
+              className={inputCls}
+              value={sucursalId}
+              onChange={(e) => setSucursalId(e.target.value)}
+            >
+              <option value="">Todas / la mía</option>
+              {sucursales.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.nombre}
+                </option>
+              ))}
+            </select>
+          </Campo>
+          <Boton variante="primario" onClick={() => cargar()} disabled={cargando}>
+            {cargando ? "Consultando…" : "Consultar"}
+          </Boton>
+        </div>
       </EncabezadoPagina>
-      <div className="flex flex-wrap gap-2">
+      <div className={filaDeslizable}>
         {atajos(modo).map((a) => {
           const activo = a.desde === desde && a.hasta === hasta;
           return (
             <button
               key={a.t}
-              className={`min-h-10 rounded-lg border px-4 ${activo ? "border-marca-600 bg-marca-50 font-semibold text-marca-800" : "border-slate-300 bg-white hover:bg-slate-50"}`}
+              className={`min-h-10 max-md:min-h-11 rounded-lg border px-4 ${activo ? "border-marca-600 bg-marca-50 font-semibold text-marca-800" : "border-slate-300 bg-white hover:bg-slate-50"}`}
               onClick={() => {
                 setDesde(a.desde);
                 setHasta(a.hasta);
@@ -443,8 +600,19 @@ export default function Margenes() {
 
       {r && (
         <>
+          {consultado && (
+            <div className="text-sm text-slate-600 md:hidden">
+              {periodoTexto(consultado.desde)}
+              {consultado.hasta !== consultado.desde &&
+                ` a ${periodoTexto(consultado.hasta)}`}
+              {consultado.sucursalId &&
+                ` · ${sucursales.find((s) => s.id === consultado.sucursalId)?.nombre ?? ""}`}
+            </div>
+          )}
+          {/* En celular, primero la ganancia y el margen */}
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
             <Indicador
+              className="max-md:order-3"
               t="Venta"
               v={dinero(tot.venta)}
               sub={
@@ -453,13 +621,19 @@ export default function Margenes() {
                   : `${productos.length} productos vendidos`
               }
             />
-            <Indicador t="Costo de lo vendido" v={dinero(tot.costo)} />
             <Indicador
+              className="max-md:order-4"
+              t="Costo de lo vendido"
+              v={dinero(tot.costo)}
+            />
+            <Indicador
+              className="max-md:order-1"
               t="Ganancia"
               v={dinero(tot.ganancia)}
               tono={tot.ganancia < 0 ? "perdida" : undefined}
             />
             <Indicador
+              className="max-md:order-2"
               t="Margen sobre la venta"
               v={pct(tot.margen)}
               sub={`Recargo sobre el costo: ${pct(tot.recargo)}`}
@@ -484,7 +658,35 @@ export default function Margenes() {
           {porMes.length > 1 && (
             <div className="rounded-xl border bg-white p-4">
               <h2 className="mb-2 text-lg font-bold">Ganancia por {unidad}</h2>
-              <div className="max-h-96 overflow-auto">
+              <div className="max-h-96 divide-y overflow-y-auto md:hidden">
+                {porMes.map((m) => (
+                  <div key={m.periodo} className="py-2">
+                    <div className="flex items-baseline justify-between gap-2">
+                      <span className="min-w-0">{periodoTexto(m.periodo)}</span>
+                      <span className="shrink-0">
+                        <b className={m.ganancia < 0 ? "text-red-700" : ""}>
+                          {dinero(m.ganancia)}
+                        </b>{" "}
+                        <span className="text-sm text-slate-600">
+                          {pct(m.margen)}
+                        </span>
+                      </span>
+                    </div>
+                    <div className="my-1 h-2 rounded-r bg-slate-100">
+                      <div
+                        className={`h-2 rounded-r ${m.ganancia < 0 ? "bg-red-500" : "bg-marca-500"}`}
+                        style={{
+                          width: `${(Math.abs(m.ganancia) / maxGanancia) * 100}%`,
+                        }}
+                      />
+                    </div>
+                    <div className="text-sm text-slate-500">
+                      Venta {dinero(m.venta)} · Costo {dinero(m.costo)}
+                    </div>
+                  </div>
+                ))}
+              </div>
+              <div className="max-h-96 overflow-auto max-md:hidden">
                 <table className="w-full whitespace-nowrap [&_td+td]:pl-4 [&_th+th]:pl-4">
                   <thead className="sticky top-0 bg-white text-sm text-slate-500">
                     <tr>
@@ -532,29 +734,57 @@ export default function Margenes() {
 
           {/* Filtros sobre la tabla */}
           <div className="flex flex-wrap items-end gap-3 rounded-xl border bg-white p-4">
-            <Campo etiqueta="Buscar producto o SKU">
-              <input
-                className={`${inputCls} w-full sm:w-72`}
-                placeholder="Ej. arroz"
-                value={buscar}
-                onChange={(e) => setBuscar(e.target.value)}
-              />
-            </Campo>
-            <Campo etiqueta="Categoría">
-              <select
-                className={inputCls}
-                value={categoria}
-                onChange={(e) => setCategoria(e.target.value)}
-              >
-                <option value="*">Todas</option>
-                {r.categorias.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.nombre}
+            <div className="max-md:w-full">
+              <Campo etiqueta="Buscar producto o SKU">
+                <input
+                  className={`${inputCls} w-full md:w-72`}
+                  placeholder="Ej. arroz"
+                  value={buscar}
+                  onChange={(e) => setBuscar(e.target.value)}
+                />
+              </Campo>
+            </div>
+            <div className="min-w-0 max-md:flex-1">
+              <Campo etiqueta="Categoría">
+                <select
+                  className={inputCls}
+                  value={categoria}
+                  onChange={(e) => setCategoria(e.target.value)}
+                >
+                  <option value="*">Todas</option>
+                  {r.categorias.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.nombre}
+                    </option>
+                  ))}
+                </select>
+              </Campo>
+            </div>
+            <div className="min-w-0 flex-1 lg:hidden">
+              <Campo etiqueta="Ordenar por">
+                <select
+                  className={inputCls}
+                  value={ORDENES.findIndex(
+                    (o) => o.campo === orden.campo && o.asc === orden.asc,
+                  )}
+                  onChange={(e) => {
+                    const { campo, asc } = ORDENES[Number(e.target.value)];
+                    setOrden({ campo, asc });
+                  }}
+                >
+                  {/* Orden elegido en la tabla que no está en la lista (al girar la tableta) */}
+                  <option value={-1} hidden>
+                    Otro
                   </option>
-                ))}
-              </select>
-            </Campo>
-            <div className="flex flex-wrap gap-2">
+                  {ORDENES.map((o, i) => (
+                    <option key={o.t} value={i}>
+                      {o.t}
+                    </option>
+                  ))}
+                </select>
+              </Campo>
+            </div>
+            <div className={`${filaDeslizable} max-md:w-[calc(100%+2rem)]`}>
               {(
                 [
                   ["todos", "Todos", conteo.todos],
@@ -572,9 +802,10 @@ export default function Margenes() {
                 </button>
               ))}
             </div>
-            <div className="flex-1" />
+            <div className="flex-1 max-md:hidden" />
             {filtrado && (
               <Boton
+                className="max-md:flex-1"
                 onClick={() => {
                   setBuscar("");
                   setCategoria("*");
@@ -585,6 +816,7 @@ export default function Margenes() {
               </Boton>
             )}
             <Boton
+              className="max-md:flex-1"
               icono={IconoDescargar}
               onClick={descargarExcel}
               disabled={!visibles.length || descargando}
@@ -595,11 +827,32 @@ export default function Margenes() {
 
           <div className="overflow-x-auto rounded-xl border bg-white">
             <div className="px-4 pt-3 text-sm text-slate-500">
-              Mostrando {visibles.length} de {productos.length} productos ·
-              Toque una fila para ver el detalle por {unidad} · Toque un título
-              para ordenar
+              Mostrando {visibles.length} de {productos.length} productos ·{" "}
+              <span className="lg:hidden">Toque uno para ver el detalle</span>
+              <span className="max-lg:hidden">
+                Toque una fila para ver el detalle por {unidad} · Toque un
+                título para ordenar
+              </span>
             </div>
-            <table className="w-full">
+            <div className="mt-2 divide-y border-t lg:hidden">
+              {visibles.map((p) => (
+                <TarjetaProducto
+                  key={p.id}
+                  p={p}
+                  unidad={unidad}
+                  abierta={abierto === p.id}
+                  onTocar={() => setAbierto(abierto === p.id ? null : p.id)}
+                />
+              ))}
+              {!visibles.length && (
+                <Vacio>
+                  {productos.length
+                    ? "Ningún producto coincide con los filtros"
+                    : "No hay ventas en este periodo"}
+                </Vacio>
+              )}
+            </div>
+            <table className="w-full max-lg:hidden">
               <thead className="text-sm text-slate-500">
                 <tr className="border-b">
                   <Th campo="producto" className="pl-4 text-left">
@@ -675,28 +928,7 @@ export default function Margenes() {
                       {abierto === p.id && (
                         <tr className="bg-slate-50">
                           <td colSpan={9} className="px-4 pb-4">
-                            <div className="mb-2 text-sm text-slate-600">
-                              Precio actual en catálogo:{" "}
-                              <b>{dinero(p.precioActual)}</b> · Costo actual:{" "}
-                              <b>
-                                {p.costoActual > 0
-                                  ? dinero(p.costoActual)
-                                  : "sin costo"}
-                              </b>
-                              {p.costoActual > 0 && p.precioActual > 0 && (
-                                <>
-                                  {" "}
-                                  · Margen a precio actual:{" "}
-                                  <b>
-                                    {pct(
-                                      ((p.precioActual - p.costoActual) /
-                                        p.precioActual) *
-                                        100,
-                                    )}
-                                  </b>
-                                </>
-                              )}
-                            </div>
+                            <PrecioActual p={p} />
                             <table className="w-full rounded-lg bg-white text-sm">
                               <thead className="text-slate-500">
                                 <tr>
