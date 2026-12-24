@@ -164,6 +164,8 @@ export interface CrearVentaResponse {
   total: string;
   vuelto: string;
   ticket: TicketData;
+  /** false = la caja no imprime el recibo sola. Ausente (servidor anterior) = imprimir. */
+  imprimirRecibo?: boolean;
 }
 
 // --- Sincronización ---

@@ -38,6 +38,8 @@ export interface ProductoInput {
   imagen?: string | null;
   color?: string | null;
   favorito?: boolean;
+  /** Sin valor: se conserva el actual (true en productos nuevos) */
+  imprimirRecibo?: boolean;
   activo?: boolean;
   codigos: string[];
   preciosSucursal?: { sucursalId: string; precio: string }[];
@@ -336,6 +338,7 @@ export class CatalogoService {
       imagen,
       color: d.color ?? null,
       favorito: d.favorito ?? false,
+      imprimirRecibo: d.imprimirRecibo,
       activo: d.activo ?? true,
     };
     await this.prisma.$transaction(async (tx) => {
@@ -393,6 +396,13 @@ export class CatalogoService {
     return id
       ? this.prisma.categoria.update({ where: { id }, data })
       : this.prisma.categoria.create({ data: { id: newId(), ...data } });
+  }
+  async reciboCategoria(categoriaId: string, imprimir: boolean) {
+    const r = await this.prisma.producto.updateMany({
+      where: { categoriaId, deletedAt: null, imprimirRecibo: !imprimir },
+      data: { imprimirRecibo: imprimir },
+    });
+    return { cambiados: r.count };
   }
   eliminarCategoria(id: string) {
     return this.prisma.categoria.update({ where: { id }, data: { deletedAt: new Date() } });

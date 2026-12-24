@@ -42,6 +42,7 @@ const productoSchema = z.object({
   imagen: z.string().max(5_000_000).nullable().optional(),
   color: z.string().max(20).nullable().optional(),
   favorito: z.boolean().optional(),
+  imprimirRecibo: z.boolean().optional(),
   activo: z.boolean().optional(),
   codigos: z.array(z.string().max(50)).default([]),
   preciosSucursal: z.array(z.object({ sucursalId: z.string().uuid(), precio: decimalNoNegativo })).optional(),
@@ -230,6 +231,14 @@ export class CatalogoController {
   @Put('categorias/:id')
   actualizarCategoria(@Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(categoriaSchema)) b: z.infer<typeof categoriaSchema>) {
     return this.svc.guardarCategoria(id, b);
+  }
+
+  /** Marca o desmarca «Imprimir recibo al venderlo» en todos los productos de la categoría */
+  @CentralOnly()
+  @RequirePermission(PERMISOS.PRODUCTO_GESTIONAR)
+  @Put('categorias/:id/recibo')
+  reciboCategoria(@Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(z.object({ imprimir: z.boolean() }))) b: { imprimir: boolean }) {
+    return this.svc.reciboCategoria(id, b.imprimir);
   }
 
   @CentralOnly()

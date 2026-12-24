@@ -59,6 +59,8 @@ export interface ParametrosCaja {
   tamanoBotones: 'NORMAL' | 'GRANDE';
   columnasGrilla: number;
   mostrarImagenes: boolean;
+  /** Si el total de la venta pasa de este valor, el recibo se imprime siempre (0 = sin tope) */
+  reciboDesde: number;
 }
 
 export interface Parametros {
@@ -207,6 +209,7 @@ export const PARAMETROS_DEFECTO: Parametros = aplicarPreset(
       tamanoBotones: 'NORMAL',
       columnasGrilla: 4,
       mostrarImagenes: true,
+      reciboDesde: 10000,
     },
   },
   'CO',

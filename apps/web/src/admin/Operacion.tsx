@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { PERMISOS } from '@pos/shared';
 import { ApiError, del, get, post, put } from '../lib/api';
 import { dinero } from '../lib/config';
@@ -10,6 +10,7 @@ import { useModoServidor } from './AdminLayout';
 import { imprimirReporteCierre, type ResumenTurno } from '../lib/reporteCierre';
 import { nombreMetodo } from '../pos/metodos';
 import ConteoExcel from './ConteoExcel';
+import Inversion from './Inversion';
 import { Camara, pitido } from './AltaRapida';
 
 function SelectorProductos({ valor, onChange }: { valor: string[]; onChange: (v: string[]) => void }) {
@@ -211,6 +212,24 @@ const cant = (v: string | number, unidad?: string) =>
 
 type Accion = 'ENTRADA' | 'CONTEO' | 'PERDIDA';
 
+/** Filtros de la lista de inventario. Los de costo solo se ofrecen a quien puede ver la inversión. */
+const ESTADOS: { id: string; texto: string; costo?: boolean; cumple: (p: any) => boolean }[] = [
+  { id: '', texto: 'Todos los productos', cumple: () => true },
+  { id: 'reponer', texto: 'Por reponer', cumple: (p) => p.bajoMinimo },
+  { id: 'hay', texto: 'Con existencia', cumple: (p) => Number(p.stock) > 0 },
+  { id: 'agotado', texto: 'Agotados (en cero)', cumple: (p) => Number(p.stock) === 0 },
+  { id: 'negativo', texto: 'Existencia negativa', cumple: (p) => Number(p.stock) < 0 },
+  { id: 'sincosto', texto: 'Sin costo', costo: true, cumple: (p) => Number(p.costo) <= 0 },
+  { id: 'revisar', texto: 'Costo mayor que el precio', costo: true, cumple: (p) => Number(p.costo) > Number(p.precio) },
+];
+const invertido = (p: any) => Math.max(0, Number(p.stock)) * Number(p.costo);
+const ORDENES_INV: { id: string; texto: string; costo?: boolean; comparar?: (a: any, b: any) => number }[] = [
+  { id: '', texto: 'Nombre (A–Z)' },
+  { id: 'dinero', texto: 'Más dinero invertido', costo: true, comparar: (a, b) => invertido(b) - invertido(a) },
+  { id: 'mas', texto: 'Más existencia', comparar: (a, b) => Number(b.stock) - Number(a.stock) },
+  { id: 'menos', texto: 'Menos existencia', comparar: (a, b) => Number(a.stock) - Number(b.stock) },
+];
+
 export function Inventario() {
   const nav = useNavigate();
   const modo = useModoServidor();
@@ -219,8 +238,19 @@ export function Inventario() {
   const puedeComprar = usePermiso(PERMISOS.COMPRA_REGISTRAR) && enTienda;
   const puedeAjustar = usePermiso(PERMISOS.INVENTARIO_AJUSTAR) && enTienda;
   const [buscar, setBuscar] = useState('');
-  const [bajoMinimo, setBajoMinimo] = useState(false);
+  const [categorias, setCategorias] = useState<{ id: string; nombre: string }[]>([]);
+  const [categoria, setCategoria] = useState('');
+  const [estado, setEstado] = useState('');
+  const [orden, setOrden] = useState('');
+  /** En el celular los filtros se abren con un botón */
+  const [verFiltros, setVerFiltros] = useState(false);
+  useEffect(() => {
+    get('/catalogo/categorias').then(setCategorias).catch(() => undefined);
+  }, []);
   const [stock, setStock] = useState<any[]>([]);
+  const verInversion = usePermiso(PERMISOS.REPORTE_SUCURSAL);
+  /** Cambia tras cada movimiento para recalcular la inversión */
+  const [version, setVersion] = useState(0);
   const [producto, setProducto] = useState<any | null>(null);
   const [historial, setHistorial] = useState<any[] | null>(null);
   const [accion, setAccion] = useState<Accion | null>(null);
@@ -236,7 +266,7 @@ export function Inventario() {
 
   const cargar = async (texto = buscar, abrirSiUnico = false) => {
     try {
-      const r = await get(`/inventario/stock?buscar=${encodeURIComponent(texto.trim())}&bajoMinimo=${bajoMinimo}`);
+      const r = await get(`/inventario/stock?buscar=${encodeURIComponent(texto.trim())}`);
       setStock(r);
       // Si se escaneó un código y hay un solo producto, se abre directo
       if (abrirSiUnico && r.length === 1) abrir(r[0]);
@@ -249,7 +279,20 @@ export function Inventario() {
   useEffect(() => {
     const t = setTimeout(() => cargar(), 300);
     return () => clearTimeout(t);
-  }, [buscar, bajoMinimo]);
+  }, [buscar]);
+
+  const activos = [categoria, estado, orden].filter(Boolean).length;
+  const quitarFiltros = () => {
+    setCategoria('');
+    setEstado('');
+    setOrden('');
+  };
+  const visibles = useMemo(() => {
+    const cumple = ESTADOS.find((e) => e.id === estado)!.cumple;
+    const r = stock.filter((p) => (!categoria || (categoria === 'ninguna' ? !p.categoriaId : p.categoriaId === categoria)) && cumple(p));
+    const comparar = ORDENES_INV.find((o) => o.id === orden)?.comparar;
+    return comparar ? r.sort(comparar) : r;
+  }, [stock, categoria, estado, orden]);
 
   const abrir = (p: any) => {
     setProducto(p);
@@ -317,6 +360,7 @@ export function Inventario() {
       }
       cerrar();
       cargar();
+      setVersion((v) => v + 1);
     } catch (e: any) {
       toast.error(e.message);
     } finally {
@@ -339,15 +383,8 @@ export function Inventario() {
             Recibir mercancía
           </Boton>
         )}
-        <div className="flex overflow-hidden rounded-lg border border-slate-300">
-          <button className={`btn-touch flex-auto whitespace-nowrap !rounded-none px-4 ${!bajoMinimo ? 'bg-marca-50 text-marca-800' : 'bg-white'}`} onClick={() => setBajoMinimo(false)}>
-            Todos
-          </button>
-          <button className={`btn-touch flex-auto whitespace-nowrap !rounded-none px-4 ${bajoMinimo ? 'bg-marca-50 text-marca-800' : 'bg-white'}`} onClick={() => setBajoMinimo(true)}>
-            Por reponer
-          </button>
-        </div>
       </EncabezadoPagina>
+      {verInversion && <Inversion version={version} />}
       <div>
         <div className="flex gap-2">
           <input
@@ -369,6 +406,40 @@ export function Inventario() {
             <p className="mt-2 text-center text-sm text-slate-500">Apunte al código de barras del producto</p>
           </>
         )}
+        <Boton className="mt-2 w-full sm:hidden" aria-expanded={verFiltros} onClick={() => setVerFiltros(!verFiltros)}>
+          {verFiltros ? 'Ocultar filtros' : activos ? `Filtros (${activos})` : 'Filtros'}
+        </Boton>
+        <div className={`mt-3 grid gap-3 sm:grid-cols-3 ${verFiltros ? '' : 'max-sm:hidden'}`}>
+          <Campo etiqueta="Categoría">
+            <select className={inputCls} value={categoria} onChange={(e) => setCategoria(e.target.value)}>
+              <option value="">Todas</option>
+              {categorias.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.nombre}
+                </option>
+              ))}
+              <option value="ninguna">Sin categoría</option>
+            </select>
+          </Campo>
+          <Campo etiqueta="Mostrar">
+            <select className={inputCls} value={estado} onChange={(e) => setEstado(e.target.value)}>
+              {ESTADOS.filter((e) => !e.costo || verInversion).map((e) => (
+                <option key={e.id} value={e.id}>
+                  {e.texto}
+                </option>
+              ))}
+            </select>
+          </Campo>
+          <Campo etiqueta="Ordenar por">
+            <select className={inputCls} value={orden} onChange={(e) => setOrden(e.target.value)}>
+              {ORDENES_INV.filter((o) => !o.costo || verInversion).map((o) => (
+                <option key={o.id} value={o.id}>
+                  {o.texto}
+                </option>
+              ))}
+            </select>
+          </Campo>
+        </div>
       </div>
       {modo === 'central' ? (
         <p className="rounded-xl bg-amber-50 p-3 text-amber-900">
@@ -378,13 +449,32 @@ export function Inventario() {
         <p className="text-sm text-slate-500">Toque un producto para registrar mercancía que llegó, corregir la cantidad o descontar pérdidas.</p>
       )}
 
+      <div className="flex flex-wrap items-center justify-between gap-2 text-slate-700">
+        <span>
+          <b>{visibles.length}</b> {visibles.length === 1 ? 'producto' : 'productos'}
+          {verInversion && (
+            <>
+              {' '}
+              · invertido <b>{dinero(visibles.reduce((t, p) => t + invertido(p), 0))}</b>
+            </>
+          )}
+        </span>
+        {activos > 0 && (
+          <Boton className="h-11 min-h-0" onClick={quitarFiltros}>
+            Quitar filtros
+          </Boton>
+        )}
+      </div>
       <div className="overflow-hidden rounded-xl border bg-white">
-        {stock.length === 0 && <p className="p-6 text-center text-slate-500">No se encontraron productos.</p>}
-        {stock.map((p) => (
+        {visibles.length === 0 && <p className="p-6 text-center text-slate-500">{stock.length ? 'Ningún producto cumple los filtros.' : 'No se encontraron productos.'}</p>}
+        {visibles.map((p) => (
           <button key={p.id} type="button" onClick={() => abrir(p)} className={`flex w-full items-center gap-4 border-t px-4 py-3 text-left first:border-t-0 hover:bg-slate-50 active:bg-slate-100`}>
             <span className="min-w-0 flex-1">
               <span className="block text-lg font-medium">{p.nombre}</span>
-              <span className="text-sm text-slate-500">Código {p.sku} · mínimo {cant(p.stockMinimo)}</span>
+              <span className="text-sm text-slate-500">
+                Código {p.sku} · mínimo {cant(p.stockMinimo)}
+                {verInversion && Number(p.stock) > 0 && Number(p.costo) > 0 && ` · invertido ${dinero(Number(p.stock) * Number(p.costo))}`}
+              </span>
             </span>
             {p.bajoMinimo && <Etiqueta tono="error">Reponer</Etiqueta>}
             <span className={`shrink-0 text-right text-xl font-bold sm:w-36 ${Number(p.stock) < 0 || p.bajoMinimo ? 'text-red-700' : ''}`}>{cant(p.stock, p.unidad)}</span>
@@ -496,7 +586,7 @@ export function Inventario() {
           )}
         </Modal>
       )}
-      {conteoExcel && <ConteoExcel onCerrar={() => setConteoExcel(false)} onTerminado={() => cargar()} />}
+      {conteoExcel && <ConteoExcel onCerrar={() => setConteoExcel(false)} onTerminado={() => { cargar(); setVersion((v) => v + 1); }} />}
     </div>
   );
 }

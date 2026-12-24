@@ -1,6 +1,6 @@
 import { Body, Controller, Get, Global, Injectable, Module, Put } from '@nestjs/common';
 import { z } from 'zod';
-import { normalizarParametros, PARAMETROS_ID, PERMISOS, type Decimales, type Parametros } from '@pos/shared';
+import { normalizarParametros, PARAMETROS_DEFECTO, PARAMETROS_ID, PERMISOS, type Decimales, type Parametros } from '@pos/shared';
 import { AuditoriaService } from '../auditoria/auditoria.service';
 import { CentralOnly, CurrentUser, JwtUser, Public, RequirePermission } from '../common/decorators';
 import { ZodPipe } from '../common/zod.pipe';
@@ -49,6 +49,8 @@ export const parametrosSchema = z.object({
     tamanoBotones: z.enum(['NORMAL', 'GRANDE']),
     columnasGrilla: z.number().int().min(2).max(8),
     mostrarImagenes: z.boolean(),
+    // Con valor por defecto: una página abierta de la versión anterior aún no lo envía
+    reciboDesde: z.number().min(0).default(PARAMETROS_DEFECTO.caja.reciboDesde),
   }),
 }).refine((p) => p.regional.impuestos.some((i) => i.codigo === p.regional.impuestoPorDefecto), {
   message: 'El impuesto por defecto debe estar en la lista',

@@ -249,10 +249,18 @@ function configurarActualizaciones() {
 }
 
 // ───────── IPC: hardware ─────────
+/** ¿Esta venta abre el cajón? Solo si está activado, hubo pago en efectivo y no es una reimpresión */
+const abreCajon = (t: TicketData) => config.impresora.abrirCajon && t.pagos.some((p) => p.metodo === 'Efectivo') && !t.reimpresion;
+
 function registrarIpc() {
-  ipcMain.handle('printer:ticket', async (_e, t: TicketData, opts: { moneda: string }) => {
-    const abrirCajon = config.impresora.abrirCajon && t.pagos.some((p) => p.metodo === 'Efectivo') && !t.reimpresion;
+  ipcMain.handle('printer:ticket', async (_e, t: TicketData, opts: { moneda: string; sinCajon?: boolean }) => {
+    const abrirCajon = !opts.sinCajon && abreCajon(t);
     await enviarImpresora(config.impresora, ticketEscPos(t, { ancho: config.impresora.ancho, moneda: opts.moneda, abrirCajon }));
+  });
+  // Venta sin recibo impreso: el cajón se abre igual que si se hubiera impreso
+  ipcMain.handle('drawer:sale', async (_e, t: TicketData) => {
+    if (config.impresora.tipo === 'ninguna' || !abreCajon(t)) return;
+    await enviarImpresora(config.impresora, new EscPos(COLUMNAS[config.impresora.ancho]).abrirCajon().buffer());
   });
   ipcMain.handle('printer:text', async (_e, texto: string) => {
     const p = new EscPos(COLUMNAS[config.impresora.ancho]);

@@ -555,6 +555,19 @@ function Caja({ p, set }: { p: Parametros; set: Setter }) {
           <input type="checkbox" className="h-7 w-7" checked={c.venderSinStock} onChange={(e) => set('caja', { venderSinStock: e.target.checked })} />
           Permitir vender productos sin stock registrado
         </label>
+        <Campo etiqueta="Imprimir siempre el recibo si la venta pasa de (0 = sin tope)">
+          <input
+            className={inputCls}
+            type="number"
+            inputMode="numeric"
+            min={0}
+            value={c.reciboDesde}
+            onChange={(e) => set('caja', { reciboDesde: Math.max(0, Number(e.target.value) || 0) })}
+          />
+        </Campo>
+        <div className="text-sm text-slate-600">
+          Hasta ese valor, la caja no imprime si todos los productos de la venta tienen desmarcado «Imprimir recibo al venderlo» (en Productos).
+        </div>
         {!c.venderSinStock && (
           <div className="rounded-xl bg-amber-50 p-3 text-amber-900">
             La caja rechazará ventas de productos sin existencias. Cargue primero el inventario inicial (Recibir mercancía, o Inventario → Contar y corregir).

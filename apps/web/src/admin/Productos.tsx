@@ -6,7 +6,7 @@ import { dinero } from '../lib/config';
 import { parametros, useParametros } from '../store/parametros';
 import { usePermiso } from '../store/sesion';
 import { Boton, Campo, EncabezadoPagina, Etiqueta, inputCls, Modal, Tabla, toast } from '../components/ui';
-import { IconoCamara, IconoDerecha, IconoDescargar, IconoHoja, IconoIzquierda, IconoMas } from '../components/iconos';
+import { IconoCamara, IconoDerecha, IconoDescargar, IconoHoja, IconoImpresora, IconoIzquierda, IconoMas } from '../components/iconos';
 import ImportarProductos from './ImportarProductos';
 import { useModoServidor } from './AdminLayout';
 
@@ -38,6 +38,7 @@ interface Producto {
   color: string | null;
   imagen: string | null;
   favorito: boolean;
+  imprimirRecibo?: boolean;
   activo: boolean;
   codigos: { codigo: string }[];
   precios: { sucursalId: string; precio: string }[];
@@ -71,10 +72,61 @@ const vacio = {
   color: '',
   imagen: null as string | null,
   favorito: false,
+  imprimirRecibo: true,
   activo: true,
   codigos: '',
   preciosSucursal: [] as { sucursalId: string; precio: string }[],
 };
+
+/** Marca o desmarca «Imprimir recibo al venderlo» en una categoría completa */
+function RecibosPorCategoria({ categorias, onCerrar, onCambio }: { categorias: any[]; onCerrar: () => void; onCambio: () => void }) {
+  const tope = useParametros((s) => s.p.caja.reciboDesde);
+  const [categoriaId, setCategoriaId] = useState('');
+  const [guardando, setGuardando] = useState(false);
+  const aplicar = async (imprimir: boolean) => {
+    setGuardando(true);
+    try {
+      const r = await put<{ cambiados: number }>(`/catalogo/categorias/${categoriaId}/recibo`, { imprimir });
+      const n = r.cambiados;
+      toast.ok(n ? `${n} ${n === 1 ? 'producto cambiado' : 'productos cambiados'}` : 'Todos los productos ya estaban así');
+      onCambio();
+      onCerrar();
+    } catch (e: any) {
+      toast.error(e.message);
+    } finally {
+      setGuardando(false);
+    }
+  };
+  return (
+    <Modal titulo="Recibos por categoría" onCerrar={onCerrar} ancho="max-w-lg">
+      <div className="space-y-4">
+        <p className="text-slate-700">
+          La caja no imprime el recibo cuando todos los productos de la venta están «Sin recibo»
+          {tope > 0 ? ` y el total no pasa de ${dinero(tope)}` : ''}. La venta se registra igual.
+        </p>
+        <Campo etiqueta="Categoría">
+          <select className={inputCls} value={categoriaId} onChange={(e) => setCategoriaId(e.target.value)}>
+            <option value="">Elija una categoría</option>
+            {categorias.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.nombre}
+              </option>
+            ))}
+          </select>
+        </Campo>
+        <div className="grid gap-2 sm:grid-cols-2">
+          <Boton disabled={!categoriaId || guardando} onClick={() => aplicar(false)}>
+            Dejar sin recibo
+          </Boton>
+          <Boton variante="primario" disabled={!categoriaId || guardando} onClick={() => aplicar(true)}>
+            Imprimir recibo
+          </Boton>
+        </div>
+        <p className="text-sm text-slate-600">Cambia todos los productos de la categoría. Para uno solo, ábralo en la lista.</p>
+      </div>
+    </Modal>
+  );
+}
 
 export default function Productos() {
   const gestionar = usePermiso(PERMISOS.PRODUCTO_GESTIONAR);
@@ -86,6 +138,7 @@ export default function Productos() {
   const [editando, setEditando] = useState<{ id: string | null; f: typeof vacio } | null>(null);
   const [nuevaCat, setNuevaCat] = useState('');
   const [importando, setImportando] = useState(false);
+  const [recibos, setRecibos] = useState(false);
   const nav = useNavigate();
   const impuestos = useParametros((s) => s.p.regional.impuestos);
   // Existencia: se ve y se fija desde el central; cada tienda la aplica al sincronizar
@@ -204,6 +257,7 @@ export default function Productos() {
           <>
             <Boton icono={IconoCamara} onClick={() => nav('/admin/alta-rapida')}>Escanear</Boton>
             <Boton icono={IconoHoja} onClick={() => setImportando(true)}>Importar Excel</Boton>
+            <Boton icono={IconoImpresora} onClick={() => setRecibos(true)}>Recibos</Boton>
             <Boton variante="primario" icono={IconoMas} onClick={() => abrir()}>
               Nuevo
             </Boton>
@@ -213,6 +267,7 @@ export default function Productos() {
           <Boton icono={IconoDescargar} onClick={() => descargar('/catalogo/exportar', 'productos.xlsx').catch((e) => toast.error(e.message))}>Exportar Excel</Boton>
         )}
       </EncabezadoPagina>
+      {recibos && <RecibosPorCategoria categorias={categorias} onCerrar={() => setRecibos(false)} onCambio={cargar} />}
       {importando && (
         <ImportarProductos
           onCerrar={() => setImportando(false)}
@@ -263,7 +318,7 @@ export default function Productos() {
               <div className="text-sm text-slate-500">
                 {p.categoria?.nombre ?? 'Sin categoría'} · {p.sku}
               </div>
-              {!p.activo && <Etiqueta tono="error">Inactivo</Etiqueta>}
+              {!p.activo && <Etiqueta tono="error">Inactivo</Etiqueta>} {p.imprimirRecibo === false && <Etiqueta>Sin recibo</Etiqueta>}
             </div>
             <div className="shrink-0 text-right">
               <div className="font-bold text-slate-900">{dinero(p.precio)}</div>
@@ -277,7 +332,8 @@ export default function Productos() {
             titulo: 'Nombre',
             celda: (p) => (
               <>
-                <span className="font-medium text-slate-900">{p.nombre}</span> {p.pesable && <Etiqueta>Peso{p.plu ? ` · PLU ${p.plu}` : ''}</Etiqueta>}
+                <span className="font-medium text-slate-900">{p.nombre}</span> {p.pesable && <Etiqueta>Peso{p.plu ? ` · PLU ${p.plu}` : ''}</Etiqueta>}{' '}
+                {p.imprimirRecibo === false && <Etiqueta>Sin recibo</Etiqueta>}
               </>
             ),
           },
@@ -370,6 +426,10 @@ export default function Productos() {
             <label className="flex items-center gap-3 text-lg">
               <input type="checkbox" className="h-7 w-7" checked={f.favorito} onChange={(e) => set('favorito', e.target.checked)} />
               Mostrar en Favoritos de la caja
+            </label>
+            <label className="flex items-center gap-3 text-lg">
+              <input type="checkbox" className="h-7 w-7" checked={f.imprimirRecibo} onChange={(e) => set('imprimirRecibo', e.target.checked)} />
+              Imprimir recibo al venderlo
             </label>
             <label className="flex items-center gap-3 text-lg">
               <input type="checkbox" className="h-7 w-7" checked={f.activo} onChange={(e) => set('activo', e.target.checked)} />

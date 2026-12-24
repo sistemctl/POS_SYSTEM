@@ -5,7 +5,7 @@ import { PERMISOS, type CrearVentaResponse, type PagoInput, type ProductoCaja } 
 import { ApiError, del, get, post, put, urlMedia } from '../lib/api';
 import { useParametros } from '../store/parametros';
 import { cantidad as fmtCantidad, dinero, leerConfig } from '../lib/config';
-import { abrirCajon, actualizarVisor, bridge, errorHardware, imprimirTicket } from '../lib/hardware';
+import { abrirCajon, actualizarVisor, bridge, errorHardware, imprimirTicket, terminarVenta } from '../lib/hardware';
 import { useCatalogo } from '../store/catalogo';
 import { useSesion, type Turno } from '../store/sesion';
 import { calcularCarrito, useVenta, type DatosVenta } from '../store/venta';
@@ -346,8 +346,8 @@ export default function Venta() {
       setModal(null);
       setUltimaVenta(r);
       venta.limpiar();
-      // En Electron el cajón se abre junto con la impresión del ticket (si hay pago en efectivo)
-      imprimirTicket(r.ticket, cfg.moneda).catch((e) => toast.error(`Impresora: ${e.message}`));
+      // El cajón se abre junto con la impresión, o solo si la venta no necesita recibo (pago en efectivo)
+      terminarVenta(r.ticket, cfg.moneda, r.imprimirRecibo !== false).catch((e) => toast.error(`Impresora: ${e.message}`));
     } catch (e) {
       if (e instanceof ApiError && e.status === 409) {
         toast.error(e.message);
@@ -584,6 +584,18 @@ export default function Venta() {
                     <div className="mt-1 text-lg text-slate-600">Recibo {ultimaVenta.numero} · Total {dinero(ultimaVenta.total)}</div>
                     <div className="mt-5 text-lg text-slate-600">Cambio para el cliente</div>
                     <div className="text-6xl font-extrabold text-slate-900">{dinero(ultimaVenta.vuelto)}</div>
+                    {ultimaVenta.imprimirRecibo === false && (
+                      <div className="mt-5 border-t border-marca-100 pt-4">
+                        <div className="mb-2 text-base text-slate-600">Esta venta no imprimió recibo. ¿El cliente lo pide?</div>
+                        <Boton
+                          icono={IconoImpresora}
+                          className="h-14 w-full text-lg"
+                          onClick={() => imprimirTicket(ultimaVenta.ticket, cfg.moneda, true).catch((e) => toast.error(`Impresora: ${errorHardware(e)}`))}
+                        >
+                          Imprimir recibo
+                        </Boton>
+                      </div>
+                    )}
                   </div>
                 ) : (
                   <ol className="w-full max-w-sm space-y-4 text-xl text-slate-600">

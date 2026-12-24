@@ -11,6 +11,7 @@ import {
   calcularPago,
   calcularVenta,
   formatTicketNumber,
+  requiereRecibo,
   mismoMonto,
   newId,
   PERMISOS,
@@ -87,6 +88,7 @@ export class VentasService {
         total: existente.total.toFixed(2),
         vuelto: existente.vuelto.toFixed(2),
         ticket: await this.ticket(existente.id),
+        imprimirRecibo: await this.imprimeRecibo(existente.id, existente.total),
       };
     }
     if (!user.cajaId) throw new BadRequestException('La sesión no está asociada a una caja');
@@ -290,7 +292,22 @@ export class VentasService {
       total: v.total.toFixed(2),
       vuelto: v.vuelto.toFixed(2),
       ticket: await this.ticket(ventaId),
+      imprimirRecibo: await this.imprimeRecibo(ventaId, v.total),
     };
+  }
+
+  /** La venta ya está registrada: si algo falla al consultarlo, se imprime como siempre. */
+  private async imprimeRecibo(ventaId: string, total: Prisma.Decimal): Promise<boolean> {
+    try {
+      const detalles = await this.prisma.ventaDetalle.findMany({ where: { ventaId }, select: { productoId: true } });
+      const productos = await this.prisma.producto.findMany({
+        where: { id: { in: [...new Set(detalles.map((d) => d.productoId))] } },
+        select: { imprimirRecibo: true },
+      });
+      return requiereRecibo(total.toString(), productos, (await this.parametros.obtener()).caja.reciboDesde);
+    } catch {
+      return true;
+    }
   }
 
   private async encolarVenta(tx: Tx, id: string) {

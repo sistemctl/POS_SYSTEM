@@ -76,11 +76,12 @@ export interface PosBridge {
   esElectron: true;
   version: string;
   printer: {
-    printTicket(t: TicketData, opciones: { moneda: string }): Promise<void>;
+    printTicket(t: TicketData, opciones: { moneda: string; sinCajon?: boolean }): Promise<void>;
     printText(texto: string): Promise<void>;
     list(): Promise<{ name: string; isDefault: boolean }[]>;
   };
-  drawer: { open(): Promise<void> };
+  /** `sale` es opcional: versiones anteriores de la caja no lo exponen */
+  drawer: { open(): Promise<void>; sale?(t: TicketData): Promise<void> };
   scale: {
     read(): Promise<{ peso: number; estable: boolean }>;
     onWeight(cb: (d: { peso: number; estable: boolean }) => void): () => void;
@@ -149,9 +150,9 @@ export function ticketHtml(t: TicketData, _moneda?: string): string {
     ${Array.from({ length: copias }, () => `<div class="copia">${cuerpo}</div>`).join('')}</body></html>`;
 }
 
-export async function imprimirTicket(t: TicketData, moneda: string) {
+export async function imprimirTicket(t: TicketData, moneda: string, sinCajon = false) {
   const b = bridge();
-  if (b) return b.printer.printTicket(t, { moneda });
+  if (b) return b.printer.printTicket(t, { moneda, sinCajon });
   const iframe = document.createElement('iframe');
   iframe.style.position = 'fixed';
   iframe.style.width = '0';
@@ -186,6 +187,16 @@ export async function imprimirTexto(texto: string) {
   await new Promise((r) => setTimeout(r, 200));
   iframe.contentWindow!.print();
   setTimeout(() => iframe.remove(), 2000);
+}
+
+/**
+ * Al terminar una venta: imprime el recibo o, si no hace falta, solo abre el cajón (pago en efectivo).
+ * Si la caja instalada no sabe abrir el cajón por separado, imprime como siempre.
+ */
+export async function terminarVenta(t: TicketData, moneda: string, imprimir: boolean) {
+  const b = bridge();
+  if (imprimir || (b && !b.drawer.sale)) return imprimirTicket(t, moneda);
+  await b?.drawer.sale?.(t);
 }
 
 export async function abrirCajon() {

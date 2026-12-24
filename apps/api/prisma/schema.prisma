@@ -143,6 +143,8 @@ model Producto {
   imagen       String?
   color        String?
   favorito     Boolean   @default(false)
+  /// false = si la venta solo lleva productos así, la caja no imprime el recibo sola
+  imprimirRecibo Boolean @default(true)
   activo       Boolean   @default(true)
   createdAt    DateTime  @default(now())
   updatedAt    DateTime  @updatedAt

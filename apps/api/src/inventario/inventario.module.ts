@@ -193,9 +193,11 @@ export class InventarioService implements OnModuleInit {
   async stock(sucursalId: string | null, f: { buscar?: string; bajoMinimo?: boolean }) {
     const buscar = f.buscar ? `%${f.buscar}%` : null;
     const filas = await this.prisma.$queryRaw<
-      { id: string; sku: string; nombre: string; unidad: string; pesable: boolean; stockMinimo: Prisma.Decimal; costo: Prisma.Decimal; stock: Prisma.Decimal | null }[]
+      { id: string; sku: string; nombre: string; unidad: string; pesable: boolean; categoriaId: string | null; precio: Prisma.Decimal; stockMinimo: Prisma.Decimal; costo: Prisma.Decimal; stock: Prisma.Decimal | null }[]
     >`
-      SELECT p.id, p.sku, p.nombre, p.unidad, p.pesable, p."stockMinimo", p.costo,
+      SELECT p.id, p.sku, p.nombre, p.unidad, p.pesable, p."categoriaId", p."stockMinimo", p.costo,
+             COALESCE((SELECT ps.precio FROM "PrecioSucursal" ps
+                       WHERE ps."productoId" = p.id AND ps."sucursalId" = ${sucursalId}::uuid AND ps."deletedAt" IS NULL LIMIT 1), p.precio) AS precio,
              COALESCE(SUM(m.cantidad), 0) AS stock
       FROM "Producto" p
       LEFT JOIN "MovimientoInventario" m
@@ -214,9 +216,64 @@ export class InventarioService implements OnModuleInit {
       stock: new Decimal(x.stock?.toString() ?? 0).toFixed(3),
       stockMinimo: x.stockMinimo.toString(),
       costo: x.costo.toString(),
+      precio: x.precio.toString(),
       bajoMinimo: new Decimal(x.stock?.toString() ?? 0).lte(x.stockMinimo.toString()),
     }));
     return f.bajoMinimo ? r.filter((x) => x.bajoMinimo) : r;
+  }
+
+  /**
+   * Dinero invertido en la mercancía que hay ahora: existencia × costo actual del producto.
+   * Las existencias negativas no restan (se vendió más de lo registrado: falta un conteo).
+   * La venta y la ganancia posibles solo cuentan productos con costo confiable (> 0 y no mayor que el precio).
+   */
+  async inversion(sucursalId: string | null) {
+    const filas = await this.prisma.$queryRaw<
+      { id: string; sku: string; nombre: string; unidad: string; categoria: string | null; costo: number; stock: number; precio: number; inversion: number; venta: number; neto: number }[]
+    >`
+      WITH s AS (
+        SELECT "productoId", "sucursalId", SUM(cantidad) AS q
+        FROM "MovimientoInventario"
+        WHERE ${sucursalId}::uuid IS NULL OR "sucursalId" = ${sucursalId}::uuid
+        GROUP BY 1, 2
+        HAVING SUM(cantidad) > 0
+      )
+      SELECT p.id, p.sku, p.nombre, p.unidad, c.nombre AS categoria,
+             p.costo::float8 AS costo,
+             SUM(s.q)::float8 AS stock,
+             MAX(COALESCE(ps.precio, p.precio))::float8 AS precio,
+             SUM(s.q * p.costo)::float8 AS inversion,
+             SUM(s.q * COALESCE(ps.precio, p.precio))::float8 AS venta,
+             SUM(s.q * COALESCE(ps.precio, p.precio) / (1 + p."tasaImpuesto" / 100))::float8 AS neto
+      FROM s
+      JOIN "Producto" p ON p.id = s."productoId" AND p."deletedAt" IS NULL AND p.activo
+      LEFT JOIN "Categoria" c ON c.id = p."categoriaId" AND c."deletedAt" IS NULL
+      LEFT JOIN "PrecioSucursal" ps ON ps."productoId" = p.id AND ps."sucursalId" = s."sucursalId" AND ps."deletedAt" IS NULL
+      GROUP BY p.id, c.nombre
+      ORDER BY inversion DESC, p.nombre`;
+    const suma = (l: typeof filas, k: 'inversion' | 'venta' | 'neto') => l.reduce((t, x) => t + x[k], 0);
+    const sinCosto = filas.filter((x) => x.costo <= 0);
+    const porRevisar = filas.filter((x) => x.costo > x.precio);
+    const confiables = filas.filter((x) => x.costo > 0 && x.costo <= x.precio);
+    const categorias = new Map<string, { nombre: string; productos: number; inversion: number }>();
+    for (const x of filas) {
+      const nombre = x.categoria ?? 'Sin categoría';
+      const c = categorias.get(nombre) ?? { nombre, productos: 0, inversion: 0 };
+      c.productos++;
+      c.inversion += x.inversion;
+      categorias.set(nombre, c);
+    }
+    return {
+      inversion: suma(filas, 'inversion'),
+      productos: filas.length,
+      venta: suma(confiables, 'venta'),
+      ganancia: suma(confiables, 'neto') - suma(confiables, 'inversion'),
+      categorias: [...categorias.values()].sort((a, b) => b.inversion - a.inversion),
+      mayores: filas.filter((x) => x.costo > 0).slice(0, 30),
+      sinCosto,
+      porRevisar,
+      inversionPorRevisar: suma(porRevisar, 'inversion'),
+    };
   }
 
   /** Producto exacto por código de barras, SKU o PLU, con su existencia (para escanear al recibir mercancía). */
@@ -371,6 +428,13 @@ class InventarioController {
   @Get('stock')
   stock(@CurrentUser() u: JwtUser, @Query('buscar') buscar?: string, @Query('bajoMinimo') bajoMinimo?: string, @Query('sucursalId') sucursalId?: string) {
     return this.svc.stock(u.sucursalId ?? (sucursalId || null), { buscar: buscar || undefined, bajoMinimo: bajoMinimo === 'true' });
+  }
+
+  /** Mismo permiso que el informe de margen: muestra costos y ganancia de todo el negocio */
+  @RequirePermission(PERMISOS.REPORTE_SUCURSAL)
+  @Get('inversion')
+  inversion(@CurrentUser() u: JwtUser) {
+    return this.svc.inversion(u.sucursalId);
   }
 
   @RequirePermission(PERMISOS.INVENTARIO_VER)

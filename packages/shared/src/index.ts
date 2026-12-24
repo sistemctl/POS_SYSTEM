@@ -5,3 +5,4 @@ export * from './types';
 export * from './ids';
 export * from './parametros';
 export * from './peso';
+export * from './recibo';

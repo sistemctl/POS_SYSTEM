@@ -11,6 +11,8 @@ contextBridge.exposeInMainWorld('pos', {
   },
   drawer: {
     open: () => ipcRenderer.invoke('drawer:open'),
+    /** Venta sin recibo: abre el cajón si se pagó en efectivo */
+    sale: (t: unknown) => ipcRenderer.invoke('drawer:sale', t),
   },
   scale: {
     read: () => ipcRenderer.invoke('scale:read'),
