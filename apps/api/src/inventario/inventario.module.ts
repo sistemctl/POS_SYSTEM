@@ -1,8 +1,9 @@
-import { BadRequestException, Body, Controller, Get, Injectable, Module, NotFoundException, OnModuleInit, Param, ParseUUIDPipe, Post, Query, UploadedFile, UseInterceptors } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Get, Injectable, Module, NotFoundException, OnModuleInit, Param, ParseUUIDPipe, Post, Query, Res, UploadedFile, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { memoryStorage } from 'multer';
 import { Prisma } from '@prisma/client';
 import Decimal from 'decimal.js';
+import ExcelJS from 'exceljs';
 import { z } from 'zod';
 import { newId, PERMISOS } from '@pos/shared';
 import { AuditoriaService } from '../auditoria/auditoria.service';
@@ -222,13 +223,9 @@ export class InventarioService implements OnModuleInit {
     return f.bajoMinimo ? r.filter((x) => x.bajoMinimo) : r;
   }
 
-  /**
-   * Dinero invertido en la mercancía que hay ahora: existencia × costo actual del producto.
-   * Las existencias negativas no restan (se vendió más de lo registrado: falta un conteo).
-   * La venta y la ganancia posibles solo cuentan productos con costo confiable (> 0 y no mayor que el precio).
-   */
-  async inversion(sucursalId: string | null) {
-    const filas = await this.prisma.$queryRaw<
+  /** Productos con existencia y su dinero invertido (existencia × costo actual), de mayor a menor */
+  private filasInversion(sucursalId: string | null) {
+    return this.prisma.$queryRaw<
       { id: string; sku: string; nombre: string; unidad: string; categoria: string | null; costo: number; stock: number; precio: number; inversion: number; venta: number; neto: number }[]
     >`
       WITH s AS (
@@ -251,6 +248,15 @@ export class InventarioService implements OnModuleInit {
       LEFT JOIN "PrecioSucursal" ps ON ps."productoId" = p.id AND ps."sucursalId" = s."sucursalId" AND ps."deletedAt" IS NULL
       GROUP BY p.id, c.nombre
       ORDER BY inversion DESC, p.nombre`;
+  }
+
+  /**
+   * Dinero invertido en la mercancía que hay ahora.
+   * Las existencias negativas no restan (se vendió más de lo registrado: falta un conteo).
+   * La venta y la ganancia posibles solo cuentan productos con costo confiable (> 0 y no mayor que el precio).
+   */
+  async inversion(sucursalId: string | null) {
+    const filas = await this.filasInversion(sucursalId);
     const suma = (l: typeof filas, k: 'inversion' | 'venta' | 'neto') => l.reduce((t, x) => t + x[k], 0);
     const sinCosto = filas.filter((x) => x.costo <= 0);
     const porRevisar = filas.filter((x) => x.costo > x.precio);
@@ -274,6 +280,82 @@ export class InventarioService implements OnModuleInit {
       porRevisar,
       inversionPorRevisar: suma(porRevisar, 'inversion'),
     };
+  }
+
+  /** Excel de la inversión: una hoja por producto y otra por categoría. Los totales cuadran con la pantalla. */
+  async inversionExcel(sucursalId: string | null): Promise<Buffer> {
+    const [filas, r, sucursal, params] = await Promise.all([
+      this.filasInversion(sucursalId),
+      this.inversion(sucursalId),
+      sucursalId ? this.prisma.sucursal.findUnique({ where: { id: sucursalId }, select: { nombre: true } }) : null,
+      this.parametros.obtener(),
+    ]);
+    const DINERO = params.regional.decimales ? '"$"#,##0.00' : '"$"#,##0';
+    const wb = new ExcelJS.Workbook();
+    wb.creator = 'POS';
+    wb.created = new Date();
+    const hoja = (nombre: string, titulo: string, columnas: { h: string; w: number; fmt?: string }[]) => {
+      const ws = wb.addWorksheet(nombre, { views: [{ state: 'frozen', ySplit: 4 }] });
+      ws.getCell('A1').value = titulo;
+      ws.getCell('A1').font = { bold: true, size: 14 };
+      ws.getCell('A2').value = `${sucursal?.nombre ?? 'Todas las tiendas'} · Generado ${new Date().toLocaleString('es-CO', { timeZone: params.regional.zonaHoraria })}`;
+      ws.getCell('A2').font = { color: { argb: 'FF64748B' } };
+      const enc = ws.getRow(4);
+      columnas.forEach((c, i) => {
+        enc.getCell(i + 1).value = c.h;
+        ws.getColumn(i + 1).width = c.w;
+        if (c.fmt) ws.getColumn(i + 1).numFmt = c.fmt;
+      });
+      enc.font = { bold: true, color: { argb: 'FFFFFFFF' } };
+      enc.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF334155' } };
+      enc.alignment = { vertical: 'middle', wrapText: true };
+      enc.height = 30;
+      return ws;
+    };
+    /** Totales con fórmula (cambian al filtrar) y su resultado ya guardado, para los visores que no calculan */
+    const totales = (ws: ExcelJS.Worksheet, n: number, sumas: Record<string, number>) => {
+      const fin = 4 + Math.max(n, 1);
+      ws.autoFilter = { from: { row: 4, column: 1 }, to: { row: fin, column: ws.columnCount } };
+      const f = ws.getRow(fin + 1);
+      f.getCell(1).value = 'TOTAL';
+      for (const [col, result] of Object.entries(sumas)) f.getCell(col).value = { formula: `SUBTOTAL(9,${col}5:${col}${fin})`, result };
+      f.font = { bold: true };
+      f.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF1F5F9' } };
+      return fin + 1;
+    };
+
+    const ws1 = hoja('Por producto', 'Inversión en mercancía', [
+      { h: 'Producto', w: 40 }, { h: 'Código', w: 16 }, { h: 'Categoría', w: 18 }, { h: 'Unidad', w: 8 }, { h: 'Existencia', w: 11, fmt: '#,##0.###' },
+      { h: 'Costo por unidad', w: 13, fmt: DINERO }, { h: 'Precio de venta', w: 13, fmt: DINERO }, { h: 'Invertido', w: 15, fmt: DINERO },
+      { h: 'Si vende todo', w: 15, fmt: DINERO }, { h: 'Ganancia posible', w: 15, fmt: DINERO }, { h: 'Estado', w: 26 },
+    ]);
+    filas.forEach((x, i) => {
+      const sinCosto = x.costo <= 0;
+      const revisar = x.costo > x.precio;
+      const fila = ws1.getRow(5 + i);
+      fila.values = [
+        x.nombre.trim(), x.sku, x.categoria ?? 'Sin categoría', x.unidad, x.stock, sinCosto ? null : x.costo, x.precio, x.inversion,
+        sinCosto || revisar ? null : x.venta, sinCosto || revisar ? null : x.neto - x.inversion,
+        sinCosto ? 'Sin costo' : revisar ? 'Costo mayor que el precio' : 'OK',
+      ];
+      const color = revisar ? 'FFFEF3C7' : sinCosto ? 'FFF1F5F9' : null;
+      if (color) for (let c = 1; c <= 11; c++) fila.getCell(c).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: color } };
+    });
+    const fin1 = totales(ws1, filas.length, { H: r.inversion, I: r.venta, J: r.ganancia });
+    const nota = ws1.getCell(`A${fin1 + 2}`);
+    nota.value =
+      'Invertido = existencia × costo. Ganancia posible = venta sin impuesto − costo. Amarillo: el costo es mayor que el precio (revíselo); gris: sin costo. Esos productos no se cuentan en la venta ni en la ganancia.';
+    nota.font = { italic: true, color: { argb: 'FF64748B' } };
+
+    const ws2 = hoja('Por categoría', 'Inversión por categoría', [
+      { h: 'Categoría', w: 26 }, { h: 'Productos', w: 12, fmt: '#,##0' }, { h: 'Invertido', w: 16, fmt: DINERO }, { h: '% del total', w: 12, fmt: '0.0%' },
+    ]);
+    r.categorias.forEach((c, i) => {
+      ws2.getRow(5 + i).values = [c.nombre, c.productos, c.inversion, r.inversion ? c.inversion / r.inversion : 0];
+    });
+    totales(ws2, r.categorias.length, { B: r.productos, C: r.inversion });
+
+    return Buffer.from(await wb.xlsx.writeBuffer());
   }
 
   /** Producto exacto por código de barras, SKU o PLU, con su existencia (para escanear al recibir mercancía). */
@@ -435,6 +517,15 @@ class InventarioController {
   @Get('inversion')
   inversion(@CurrentUser() u: JwtUser) {
     return this.svc.inversion(u.sucursalId);
+  }
+
+  @RequirePermission(PERMISOS.REPORTE_SUCURSAL)
+  @Get('inversion/excel')
+  async inversionExcel(@CurrentUser() u: JwtUser, @Res() res: any) {
+    const buf = await this.svc.inversionExcel(u.sucursalId);
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('Content-Disposition', 'attachment; filename="inversion.xlsx"');
+    res.send(buf);
   }
 
   @RequirePermission(PERMISOS.INVENTARIO_VER)

@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
-import { get } from '../lib/api';
+import { descargar, get } from '../lib/api';
 import { dinero } from '../lib/config';
 import { Boton, Indicador, Modal, toast } from '../components/ui';
+import { IconoDescargar } from '../components/iconos';
 
 interface ProductoInversion {
   id: string;
@@ -40,6 +41,19 @@ type Vista = 'categorias' | 'mayores' | 'revisar' | 'sinCosto';
 export default function Inversion({ version }: { version: number }) {
   const [d, setD] = useState<DatosInversion | null>(null);
   const [vista, setVista] = useState<Vista | null>(null);
+  const [descargando, setDescargando] = useState(false);
+  const exportar = async () => {
+    setDescargando(true);
+    const h = new Date();
+    const fecha = `${h.getFullYear()}-${String(h.getMonth() + 1).padStart(2, '0')}-${String(h.getDate()).padStart(2, '0')}`;
+    try {
+      await descargar('/inventario/inversion/excel', `inversion-${fecha}.xlsx`);
+    } catch (e: any) {
+      toast.error(e.message);
+    } finally {
+      setDescargando(false);
+    }
+  };
   useEffect(() => {
     get<DatosInversion>('/inventario/inversion')
       .then(setD)
@@ -71,9 +85,14 @@ export default function Inversion({ version }: { version: number }) {
           La venta y la ganancia no los incluyen.
         </div>
       )}
-      <Boton className="max-sm:w-full" onClick={() => setVista(d.porRevisar.length ? 'revisar' : 'categorias')}>
-        Ver detalle de la inversión
-      </Boton>
+      <div className="flex flex-wrap gap-2">
+        <Boton className="max-sm:w-full" onClick={() => setVista(d.porRevisar.length ? 'revisar' : 'categorias')}>
+          Ver detalle de la inversión
+        </Boton>
+        <Boton className="max-sm:w-full" icono={IconoDescargar} disabled={descargando} onClick={exportar}>
+          {descargando ? 'Preparando…' : 'Exportar Excel'}
+        </Boton>
+      </div>
 
       {vista && (
         <Modal titulo="Detalle de la inversión" onCerrar={() => setVista(null)} ancho="max-w-3xl">
