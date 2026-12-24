@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { descargar, get, post, subirArchivo } from '../lib/api';
 import { dinero } from '../lib/config';
-import { Boton, Modal, toast } from '../components/ui';
+import { Boton, elegidoCls, Modal, toast } from '../components/ui';
+import { IconoDescargar } from '../components/iconos';
 
 type Modo = 'TODO' | 'CREAR' | 'PRECIOS';
 
@@ -101,18 +102,19 @@ export default function ImportarProductos({ onCerrar, onTerminado }: { onCerrar:
       {!r && (
         <div className="space-y-5">
           <div className="flex flex-wrap gap-2">
-            <Boton onClick={() => descargar('/catalogo/importacion/plantilla', 'plantilla-productos.xlsx').catch((e) => toast.error(e.message))}>
-              ⬇ Descargar plantilla
+            <Boton icono={IconoDescargar} onClick={() => descargar('/catalogo/importacion/plantilla', 'plantilla-productos.xlsx').catch((e) => toast.error(e.message))}>
+              Descargar plantilla
             </Boton>
             <Boton
+              icono={IconoDescargar}
               onClick={() =>
                 descargar('/catalogo/exportar', `productos-${new Date().toISOString().slice(0, 10)}.xlsx`).catch((e) => toast.error(e.message))
               }
             >
-              ⬇ Exportar catálogo actual
+              Exportar catálogo actual
             </Boton>
           </div>
-          <div className="rounded-lg bg-sky-50 p-3 text-sky-900">
+          <div className="rounded-xl bg-sky-50 p-3 text-sky-900">
             Use la plantilla o su propio archivo: se reconocen columnas como <b>codigo_barras</b>, <b>nombre</b> (o descripción), <b>precio</b>,{' '}
             <b>categoria</b>, <b>impuesto</b> (o IVA). Para cambiar precios en masa: exporte el catálogo, edite en Excel y vuelva a importarlo.
             <br />
@@ -125,15 +127,15 @@ export default function ImportarProductos({ onCerrar, onTerminado }: { onCerrar:
               <button
                 key={m.id}
                 onClick={() => setModo(m.id)}
-                className={`btn-touch rounded-xl border-2 p-4 text-left ${modo === m.id ? 'border-marca-600 bg-marca-50' : 'border-slate-200 bg-white'}`}
+                className={`btn-touch rounded-xl border p-4 text-left ${modo === m.id ? 'border-marca-600 bg-marca-50' : 'border-slate-300 bg-white'}`}
               >
                 <div className="text-lg font-bold">{m.titulo}</div>
                 <div className="text-sm font-normal text-slate-600">{m.texto}</div>
               </button>
             ))}
           </div>
-          <label className="flex cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border-4 border-dashed border-slate-300 p-8 text-center hover:bg-slate-50">
-            <span className="text-xl">{archivo ? `📄 ${archivo.name} (${Math.round(archivo.size / 1024)} KB)` : 'Toque para elegir el archivo .xlsx o .csv'}</span>
+          <label className="flex cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed border-slate-300 p-8 text-center hover:bg-slate-50">
+            <span className="text-xl">{archivo ? `${archivo.name} (${Math.round(archivo.size / 1024)} KB)` : 'Toque para elegir el archivo .xlsx o .csv'}</span>
             <input type="file" accept=".xlsx,.csv,.txt" className="hidden" onChange={(e) => setArchivo(e.target.files?.[0] ?? null)} />
           </label>
           <div className="flex justify-end">
@@ -152,11 +154,11 @@ export default function ImportarProductos({ onCerrar, onTerminado }: { onCerrar:
           </div>
           <div className="grid grid-cols-2 gap-3 text-center md:grid-cols-5">
             {[
-              ['Nuevos', r.crear, 'bg-marca-100 text-marca-800'],
-              ['Se actualizan', r.actualizar, 'bg-sky-100 text-sky-800'],
+              ['Nuevos', r.crear, 'bg-slate-100'],
+              ['Se actualizan', r.actualizar, 'bg-slate-100'],
               ['Sin cambios', r.sinCambios, 'bg-slate-100'],
-              ['Omitidos', r.omitir, 'bg-amber-100 text-amber-800'],
-              ['Con error', r.errores, 'bg-red-100 text-red-800'],
+              ['Omitidos', r.omitir, r.omitir ? 'bg-amber-100 text-amber-900' : 'bg-slate-100'],
+              ['Con error', r.errores, r.errores ? 'bg-red-100 text-red-800' : 'bg-slate-100'],
             ].map(([t, n, c]) => (
               <div key={t as string} className={`rounded-xl p-3 ${c}`}>
                 <div className="text-3xl font-bold">{n as number}</div>
@@ -170,13 +172,13 @@ export default function ImportarProductos({ onCerrar, onTerminado }: { onCerrar:
               <div className="mb-2 flex flex-wrap items-center gap-2">
                 <span className="font-semibold">Revisión:</span>
                 {(['error', 'aviso', 'todos'] as const).map((f) => (
-                  <Boton key={f} className="h-11 min-h-0" variante={filtro === f ? 'primario' : 'secundario'} onClick={() => setFiltro(f)}>
+                  <Boton key={f} className={`h-11 min-h-0 ${filtro === f ? elegidoCls : ''}`} aria-pressed={filtro === f} onClick={() => setFiltro(f)}>
                     {f === 'error' ? `Errores (${r.errores})` : f === 'aviso' ? `Avisos (${r.avisos})` : 'Todos'}
                   </Boton>
                 ))}
                 <div className="flex-1" />
-                <Boton className="h-11 min-h-0" onClick={() => csvProblemas(r.problemas)}>
-                  ⬇ Descargar lista
+                <Boton className="h-11 min-h-0" icono={IconoDescargar} onClick={() => csvProblemas(r.problemas)}>
+                  Descargar lista
                 </Boton>
               </div>
               <div className="max-h-64 overflow-y-auto rounded-lg border">
@@ -199,11 +201,11 @@ export default function ImportarProductos({ onCerrar, onTerminado }: { onCerrar:
           {r.muestra.length > 0 && (
             <details>
               <summary className="cursor-pointer font-semibold">Ver ejemplo de los cambios ({Math.min(r.muestra.length, 50)})</summary>
-              <table className="mt-2 w-full text-left text-sm">
+              <table className="mt-2 w-full text-left text-sm [&_td]:pr-3">
                 <tbody>
                   {r.muestra.map((m) => (
                     <tr key={m.fila} className="border-b">
-                      <td className="p-1">{m.accion === 'crear' ? '🆕' : '✏️'}</td>
+                      <td className="p-1">{m.accion === 'crear' ? 'Nuevo' : 'Cambia'}</td>
                       <td className="font-mono">{m.sku ?? m.codigos[0]}</td>
                       <td>{m.nombre ?? '(sin cambio de nombre)'}</td>
                       <td className="text-right">{m.precio ? dinero(m.precio) : ''}</td>
@@ -249,9 +251,9 @@ export default function ImportarProductos({ onCerrar, onTerminado }: { onCerrar:
                 ))}
               </div>
               {r.resultado.errores.length > 0 && (
-                <Boton onClick={() => csvProblemas(r.resultado!.errores)}>⬇ Descargar filas que fallaron</Boton>
+                <Boton icono={IconoDescargar} onClick={() => csvProblemas(r.resultado!.errores)}>Descargar filas que fallaron</Boton>
               )}
-              <div className="rounded-lg bg-marca-50 p-3 text-marca-800">
+              <div className="rounded-xl bg-marca-50 p-3 text-marca-800">
                 Listo. Las tiendas recibirán los productos en la próxima sincronización (menos de un minuto si hay conexión).
               </div>
               <div className="flex justify-end">

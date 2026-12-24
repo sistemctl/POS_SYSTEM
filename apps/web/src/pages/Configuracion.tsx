@@ -93,7 +93,7 @@ export default function Configuracion() {
       <div className="mx-auto max-w-4xl space-y-6">
         <h1 className="text-3xl font-bold">Configuración del equipo</h1>
 
-        <section className="space-y-3 rounded-2xl bg-white p-5 shadow">
+        <section className="space-y-3 rounded-xl border bg-white p-5">
           <h2 className="text-xl font-bold">Servidor</h2>
           <p className="text-slate-600">
             Las cajas se conectan al <b>servidor de la tienda</b> (por red local). Los equipos de administración pueden
@@ -114,12 +114,12 @@ export default function Configuracion() {
           )}
         </section>
 
-        <section className="space-y-3 rounded-2xl bg-white p-5 shadow">
+        <section className="space-y-3 rounded-xl border bg-white p-5">
           <h2 className="text-xl font-bold">Caja de este equipo</h2>
           {!health?.sucursalId ? (
             <p className="text-slate-600">Este servidor no tiene sucursal: el equipo se usará solo para administración.</p>
           ) : (
-            <div className="grid grid-cols-3 gap-3">
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
               <Boton variante={cajaId === null ? 'neutro' : 'secundario'} className="h-20" onClick={() => setCajaId(null)}>
                 Solo administración
               </Boton>
@@ -136,7 +136,7 @@ export default function Configuracion() {
         </section>
 
         {b && (
-          <section className="space-y-4 rounded-2xl bg-white p-5 shadow">
+          <section className="space-y-4 rounded-xl border bg-white p-5">
             <h2 className="text-xl font-bold">Hardware</h2>
             {administrado && (
               <div className="rounded-xl border-2 border-sky-300 bg-sky-50 p-3 text-sky-900">
@@ -152,7 +152,7 @@ export default function Configuracion() {
               puertos={puertos}
               deshabilitado={!!administrado}
             />
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <label className="flex items-center gap-3 text-lg">
                 <input type="checkbox" className="h-7 w-7" checked={hw.kiosco} onChange={(e) => setHw({ ...hw, kiosco: e.target.checked })} />
                 Modo kiosco (pantalla completa bloqueada)

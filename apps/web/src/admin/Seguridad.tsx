@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { PERMISO_DESCRIPCION, TODOS_LOS_PERMISOS, type Permiso } from '@pos/shared';
 import { get, post, put, del } from '../lib/api';
-import { Boton, Campo, inputCls, Modal, toast } from '../components/ui';
+import { Boton, Campo, EncabezadoPagina, Etiqueta, inputCls, Modal, Tabla, toast } from '../components/ui';
+import { IconoBasura, IconoMas } from '../components/iconos';
 import { HardwareCampos } from '../components/HardwareCampos';
 import { extraerHardware, HARDWARE_DEFECTO } from '../lib/hardware';
 
@@ -51,38 +52,39 @@ export function Usuarios() {
 
   return (
     <div className="space-y-4">
-      <div className="flex">
-        <h1 className="flex-1 text-2xl font-bold">Usuarios</h1>
-        <Boton variante="primario" onClick={() => abrir()}>
-          + Nuevo usuario
+      <EncabezadoPagina titulo="Usuarios">
+        <Boton variante="primario" icono={IconoMas} onClick={() => abrir()}>
+          Nuevo usuario
         </Boton>
-      </div>
-      <table className="w-full rounded-xl bg-white text-left shadow">
-        <thead className="bg-slate-100 text-sm text-slate-600">
-          <tr>
-            <th className="p-3">Nombre</th>
-            <th>Usuario</th>
-            <th>Roles</th>
-            <th>PIN</th>
-            <th>Estado</th>
-          </tr>
-        </thead>
-        <tbody>
-          {usuarios.map((u) => (
-            <tr key={u.id} className="cursor-pointer border-t hover:bg-slate-50" onClick={() => abrir(u)}>
-              <td className="p-3 font-semibold">{u.nombre}</td>
-              <td className="font-mono">{u.usuario}</td>
-              <td>{u.roles.map((r: any) => `${r.rol.nombre} (${nombreSuc(r.sucursalId)})`).join(', ')}</td>
-              <td>{u.tienePin ? '✔' : '—'}</td>
-              <td>{u.activo ? 'Activo' : <span className="text-red-600">Inactivo</span>}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+      </EncabezadoPagina>
+      <Tabla
+        marco
+        filas={usuarios}
+        clave={(u) => u.id}
+        onFila={abrir}
+        movil={(u) => (
+          <div className="flex items-start gap-3">
+            <div className="min-w-0 flex-1">
+              <div className="font-semibold text-slate-900">{u.nombre}</div>
+              <div className="text-sm text-slate-500">
+                {u.usuario} · {u.roles.map((r: any) => r.rol.nombre).join(', ')}
+              </div>
+            </div>
+            {!u.activo && <Etiqueta tono="error">Inactivo</Etiqueta>}
+          </div>
+        )}
+        columnas={[
+          { titulo: 'Nombre', className: 'font-semibold', celda: (u) => u.nombre },
+          { titulo: 'Usuario', celda: (u) => u.usuario },
+          { titulo: 'Roles', celda: (u) => u.roles.map((r: any) => `${r.rol.nombre} (${nombreSuc(r.sucursalId)})`).join(', ') },
+          { titulo: 'PIN', celda: (u) => (u.tienePin ? 'Sí' : '—') },
+          { titulo: 'Estado', celda: (u) => (u.activo ? <Etiqueta tono="ok">Activo</Etiqueta> : <Etiqueta tono="error">Inactivo</Etiqueta>) },
+        ]}
+      />
 
       {ed && (
         <Modal titulo={ed.id ? 'Editar usuario' : 'Nuevo usuario'} onCerrar={() => setEd(null)} ancho="max-w-3xl">
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <Campo etiqueta="Nombre completo">
               <input className={inputCls} value={ed.nombre} onChange={(e) => setEd({ ...ed, nombre: e.target.value })} />
             </Campo>
@@ -105,7 +107,7 @@ export function Usuarios() {
           </div>
           <h3 className="mb-2 mt-5 text-lg font-bold">Roles</h3>
           {ed.roles.map((r: any, i: number) => (
-            <div key={i} className="mb-2 flex gap-2">
+            <div key={i} className="mb-2 flex flex-wrap gap-2">
               <select className={`${inputCls} flex-1`} value={r.rolId} onChange={(e) => setEd({ ...ed, roles: ed.roles.map((x: any, j: number) => (j === i ? { ...x, rolId: e.target.value } : x)) })}>
                 <option value="">Rol…</option>
                 {roles.map((x) => (
@@ -122,8 +124,8 @@ export function Usuarios() {
                   </option>
                 ))}
               </select>
-              <Boton variante="peligro" onClick={() => setEd({ ...ed, roles: ed.roles.filter((_: any, j: number) => j !== i) })}>
-                ✕
+              <Boton aria-label="Quitar rol" className="!text-red-700" onClick={() => setEd({ ...ed, roles: ed.roles.filter((_: any, j: number) => j !== i) })}>
+                <IconoBasura />
               </Boton>
             </div>
           ))}
@@ -134,7 +136,7 @@ export function Usuarios() {
                 Eliminar
               </Boton>
             ) : <span />}
-            <Boton variante="primario" className="w-48" onClick={guardar} disabled={ed.roles.some((r: any) => !r.rolId)}>
+            <Boton variante="primario" className="min-w-36 sm:w-48" onClick={guardar} disabled={ed.roles.some((r: any) => !r.rolId)}>
               Guardar
             </Boton>
           </div>
@@ -177,15 +179,14 @@ export function Roles() {
 
   return (
     <div className="space-y-4">
-      <div className="flex">
-        <h1 className="flex-1 text-2xl font-bold">Roles y permisos</h1>
-        <Boton variante="primario" onClick={() => setEd({ codigo: '', nombre: '', permisos: [], descuentoMaximo: 0, retiroMaximo: 0 })}>
-          + Nuevo rol
+      <EncabezadoPagina titulo="Roles y permisos">
+        <Boton variante="primario" icono={IconoMas} onClick={() => setEd({ codigo: '', nombre: '', permisos: [], descuentoMaximo: 0, retiroMaximo: 0 })}>
+          Nuevo rol
         </Boton>
-      </div>
-      <div className="grid grid-cols-2 gap-3">
+      </EncabezadoPagina>
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         {roles.map((r) => (
-          <button key={r.id} onClick={() => setEd({ ...r })} className="rounded-xl bg-white p-4 text-left shadow hover:ring-2 hover:ring-marca-500">
+          <button key={r.id} onClick={() => setEd({ ...r })} className="rounded-xl border bg-white p-4 text-left hover:bg-slate-50">
             <div className="text-lg font-bold">{r.nombre}</div>
             <div className="text-sm text-slate-500">
               {r.codigo} · {r.permisos.length} permisos · desc. máx {r.descuentoMaximo}% · retiro máx {r.retiroMaximo}
@@ -195,7 +196,7 @@ export function Roles() {
       </div>
       {ed && (
         <Modal titulo={ed.id ? `Rol: ${ed.nombre}` : 'Nuevo rol'} onCerrar={() => setEd(null)} ancho="max-w-4xl">
-          <div className="grid grid-cols-4 gap-3">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
             <Campo etiqueta="Código">
               <input className={inputCls} value={ed.codigo} onChange={(e) => setEd({ ...ed, codigo: e.target.value.toUpperCase() })} />
             </Campo>
@@ -212,7 +213,7 @@ export function Roles() {
           {GRUPOS.map((g) => (
             <div key={g.titulo} className="mt-4">
               <h3 className="mb-2 font-bold">{g.titulo}</h3>
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 {TODOS_LOS_PERMISOS.filter((p) => g.prefijos.some((x) => p.startsWith(x))).map((p) => (
                   <label key={p} className="flex min-h-[48px] items-center gap-3 rounded-lg border p-2">
                     <input type="checkbox" className="h-6 w-6" checked={ed.permisos.includes(p)} onChange={() => toggle(p)} />
@@ -228,7 +229,7 @@ export function Roles() {
                 Eliminar
               </Boton>
             ) : <span />}
-            <Boton variante="primario" className="w-48" onClick={guardar}>
+            <Boton variante="primario" className="min-w-36 sm:w-48" onClick={guardar}>
               Guardar
             </Boton>
           </div>
@@ -283,30 +284,29 @@ export function Sucursales() {
 
   return (
     <div className="space-y-4">
-      <div className="flex">
-        <h1 className="flex-1 text-2xl font-bold">Sucursales y cajas</h1>
-        <Boton variante="primario" onClick={() => setEd({ codigo: '', nombre: '', direccion: '', ruc: '', telefono: '', pieTicket: '', activa: true })}>
-          + Nueva sucursal
+      <EncabezadoPagina titulo="Tiendas y cajas">
+        <Boton variante="primario" icono={IconoMas} onClick={() => setEd({ codigo: '', nombre: '', direccion: '', ruc: '', telefono: '', pieTicket: '', activa: true })}>
+          Nueva sucursal
         </Boton>
-      </div>
+      </EncabezadoPagina>
       {sucursales.map((s) => (
-        <div key={s.id} className="rounded-xl bg-white p-4 shadow">
-          <div className="flex items-center gap-2">
-            <div className="flex-1">
+        <div key={s.id} className="rounded-xl border bg-white p-4">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="min-w-[14rem] flex-1">
               <div className="text-lg font-bold">
                 {s.codigo} · {s.nombre}
               </div>
               <div className="font-mono text-xs text-slate-500">ID: {s.id}</div>
             </div>
             <Boton onClick={() => setEd({ ...s })}>Editar</Boton>
-            <Boton variante="info" onClick={() => generarToken(s)}>
+            <Boton onClick={() => generarToken(s)}>
               {s.tieneTokenSync ? 'Regenerar token sync' : 'Generar token sync'}
             </Boton>
             <Boton onClick={() => setCaja({ sucursalId: s.id, codigo: '', nombre: '', serie: '', activa: true })}>+ Caja</Boton>
           </div>
           <div className="mt-3 flex flex-wrap gap-2">
             {s.cajas.map((c: any) => (
-              <button key={c.id} onClick={() => setCaja({ ...c })} className="rounded-lg border-2 px-4 py-2 hover:border-marca-500">
+              <button key={c.id} onClick={() => setCaja({ ...c })} className="min-h-12 rounded-lg border border-slate-300 px-4 py-2 hover:bg-slate-50">
                 {c.nombre} <span className="font-mono text-sm text-slate-500">serie {c.serie}</span>
               </button>
             ))}
@@ -319,7 +319,7 @@ export function Sucursales() {
           <p className="mb-3">
             Copie estos valores en el archivo <code>.env.store</code> del servidor de la tienda. <b>El token no se volverá a mostrar.</b>
           </p>
-          <pre className="select-text whitespace-pre-wrap rounded-lg bg-slate-900 p-4 text-green-300">
+          <pre className="select-text whitespace-pre-wrap rounded-lg break-all bg-slate-100 p-4 text-slate-900">
             {`SUCURSAL_ID=${token.sucursalId}\nSYNC_TOKEN=${token.token}`}
           </pre>
         </Modal>
@@ -327,7 +327,7 @@ export function Sucursales() {
 
       {ed && (
         <Modal titulo={ed.id ? 'Editar sucursal' : 'Nueva sucursal'} onCerrar={() => setEd(null)}>
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             {[
               ['codigo', 'Código'],
               ['nombre', 'Nombre'],
@@ -339,14 +339,14 @@ export function Sucursales() {
                 <input className={inputCls} value={ed[k] ?? ''} onChange={(e) => setEd({ ...ed, [k]: e.target.value })} />
               </Campo>
             ))}
-            <div className="col-span-2">
+            <div className="sm:col-span-2">
               <Campo etiqueta="Pie del ticket">
-                <textarea className="h-20 rounded-lg border-2 p-2" value={ed.pieTicket ?? ''} onChange={(e) => setEd({ ...ed, pieTicket: e.target.value })} />
+                <textarea className="h-20 rounded-lg border border-slate-300 p-2" value={ed.pieTicket ?? ''} onChange={(e) => setEd({ ...ed, pieTicket: e.target.value })} />
               </Campo>
             </div>
-            <div className="col-span-2 rounded-lg bg-slate-50 p-3">
+            <div className="sm:col-span-2 rounded-lg bg-slate-50 p-3">
               <div className="mb-2 font-semibold">Etiquetas de balanza (EAN-13 con prefijo 20-29)</div>
-              <div className="grid grid-cols-3 gap-2">
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
                 <Campo etiqueta="Valor embebido">
                   <select
                     className={inputCls}

@@ -24,13 +24,13 @@ export default function AbrirTurno() {
 
   return (
     <div className="flex h-full items-center justify-center overflow-auto p-4">
-      <div className="grid w-[820px] grid-cols-2 gap-6 rounded-2xl bg-white p-6 shadow">
+      <div className="grid w-[820px] grid-cols-2 gap-6 rounded-xl border bg-white p-6">
         <div className="flex flex-col gap-4">
-          <h1 className="text-2xl font-bold">Hola, {usuario?.nombre}</h1>
+          <h1 className="text-2xl font-bold text-slate-900">Hola, {usuario?.nombre}</h1>
           <p className="text-lg text-slate-600">
             Cuente el dinero con el que empieza la caja (<b>base de caja</b>), escríbalo y toque <b>Aceptar</b>.
           </p>
-          <div className="rounded-xl border-2 border-slate-300 p-3 text-right text-4xl font-bold">{dinero(monto || 0)}</div>
+          <div className="rounded-xl border border-slate-300 p-3 text-right text-4xl font-bold">{dinero(monto || 0)}</div>
           <Boton className="w-full" onClick={() => abrir('0')}>
             Empezar sin base ({dinero(0)})
           </Boton>

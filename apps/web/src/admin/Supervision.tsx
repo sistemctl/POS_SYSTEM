@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { get, post } from '../lib/api';
 import { dinero } from '../lib/config';
-import { Boton, Campo, inputCls, toast } from '../components/ui';
+import { Boton, Campo, EncabezadoPagina, Etiqueta, Indicador, inputCls, Tabla, Tarjeta, toast } from '../components/ui';
+import { IconoAlerta } from '../components/iconos';
 
 /** Fecha local (YYYY-MM-DD). toISOString() da la fecha UTC, que desde las 19:00 (UTC-5) ya es el día siguiente. */
 const hoy = () => {
@@ -9,40 +10,20 @@ const hoy = () => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 };
 
-function Tabla({ titulo, filas, columnas }: { titulo: string; filas: any[]; columnas: [string, string, ((v: any) => string)?][] }) {
+const NUMERICAS = ['tickets', 'cantidad', 'anuladas'];
+
+function TablaReporte({ titulo, filas, columnas }: { titulo: string; filas: any[]; columnas: [string, string, ((v: any) => string)?][] }) {
   return (
-    <div className="rounded-xl bg-white p-4 shadow">
-      <h2 className="mb-2 text-lg font-bold">{titulo}</h2>
-      <table className="w-full text-left">
-        <thead className="text-sm text-slate-500">
-          <tr>
-            {columnas.map(([k, t]) => (
-              <th key={k} className="py-1">
-                {t}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {filas.map((f, i) => (
-            <tr key={i} className="border-t">
-              {columnas.map(([k, , fmt]) => (
-                <td key={k} className="py-1">
-                  {fmt ? fmt(f[k]) : String(f[k] ?? '')}
-                </td>
-              ))}
-            </tr>
-          ))}
-          {!filas.length && (
-            <tr>
-              <td className="py-3 text-slate-400" colSpan={columnas.length}>
-                Sin datos
-              </td>
-            </tr>
-          )}
-        </tbody>
-      </table>
-    </div>
+    <Tarjeta titulo={titulo} className="min-w-0">
+      <Tabla
+        filas={filas}
+        columnas={columnas.map(([k, t, fmt]) => ({
+          titulo: t,
+          derecha: !!fmt || NUMERICAS.includes(k),
+          celda: (f: any) => (fmt ? fmt(f[k]) : String(f[k] ?? '')),
+        }))}
+      />
+    </Tarjeta>
   );
 }
 
@@ -66,8 +47,7 @@ export function Reportes() {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-end gap-3">
-        <h1 className="flex-1 text-2xl font-bold">Reportes</h1>
+      <EncabezadoPagina titulo="Informes de ventas">
         <Campo etiqueta="Desde">
           <input type="date" className={inputCls} value={desde} onChange={(e) => setDesde(e.target.value)} />
         </Campo>
@@ -87,21 +67,21 @@ export function Reportes() {
         <Boton variante="primario" onClick={cargar}>
           Consultar
         </Boton>
-      </div>
+      </EncabezadoPagina>
       {r && (
         <>
-          <div className="grid grid-cols-3 gap-3">
-            <Tarjeta t="Ventas" v={dinero(total)} />
-            <Tarjeta t="Tickets" v={String(tickets)} />
-            <Tarjeta t="Ticket promedio" v={dinero(tickets ? total / tickets : 0)} />
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            <Indicador t="Ventas" v={dinero(total)} />
+            <Indicador t="Tickets" v={String(tickets)} />
+            <Indicador t="Ticket promedio" v={dinero(tickets ? total / tickets : 0)} />
           </div>
-          <div className="grid grid-cols-2 gap-4">
-            <Tabla titulo="Ventas por día" filas={r.diario} columnas={[['dia', 'Día'], ['tickets', 'Tickets'], ['total', 'Total', m], ['descuento', 'Descuentos', m]]} />
-            <Tabla titulo="Por forma de pago" filas={r.metodos} columnas={[['metodo', 'Método'], ['cantidad', 'Pagos'], ['total', 'Total', m]]} />
-            <Tabla titulo="Por cajero" filas={r.cajeros} columnas={[['cajero', 'Cajero'], ['tickets', 'Tickets'], ['anuladas', 'Anuladas'], ['total', 'Total', m]]} />
-            <Tabla titulo="Por caja" filas={r.cajas} columnas={[['sucursal', 'Sucursal'], ['caja', 'Caja'], ['tickets', 'Tickets'], ['total', 'Total', m]]} />
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <TablaReporte titulo="Ventas por día" filas={r.diario} columnas={[['dia', 'Día'], ['tickets', 'Tickets'], ['total', 'Total', m], ['descuento', 'Descuentos', m]]} />
+            <TablaReporte titulo="Por forma de pago" filas={r.metodos} columnas={[['metodo', 'Método'], ['cantidad', 'Pagos'], ['total', 'Total', m]]} />
+            <TablaReporte titulo="Por cajero" filas={r.cajeros} columnas={[['cajero', 'Cajero'], ['tickets', 'Tickets'], ['anuladas', 'Anuladas'], ['total', 'Total', m]]} />
+            <TablaReporte titulo="Por caja" filas={r.cajas} columnas={[['sucursal', 'Sucursal'], ['caja', 'Caja'], ['tickets', 'Tickets'], ['total', 'Total', m]]} />
           </div>
-          <Tabla
+          <TablaReporte
             titulo="Productos más vendidos y margen"
             filas={r.productos}
             columnas={[
@@ -119,15 +99,6 @@ export function Reportes() {
   );
 }
 
-function Tarjeta({ t, v }: { t: string; v: string }) {
-  return (
-    <div className="rounded-xl bg-white p-4 shadow">
-      <div className="text-slate-500">{t}</div>
-      <div className="text-3xl font-bold">{v}</div>
-    </div>
-  );
-}
-
 // ───────────────────────── Monitoreo de sucursales ─────────────────────────
 export function Monitoreo() {
   const [items, setItems] = useState<any[]>([]);
@@ -139,18 +110,17 @@ export function Monitoreo() {
   }, []);
   return (
     <div className="space-y-4">
-      <div className="flex">
-        <h1 className="flex-1 text-2xl font-bold">Estado de sucursales</h1>
+      <EncabezadoPagina titulo="Estado de las tiendas">
         <Boton onClick={cargar}>Actualizar</Boton>
-      </div>
-      <div className="grid grid-cols-2 gap-4">
+      </EncabezadoPagina>
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         {items.map((s) => (
-          <div key={s.sucursal.id} className={`rounded-xl border-l-8 bg-white p-4 shadow ${s.alertas.length ? (s.online ? 'border-amber-500' : 'border-red-500') : 'border-marca-500'}`}>
+          <Tarjeta key={s.sucursal.id}>
             <div className="flex items-center justify-between">
               <div className="text-lg font-bold">
                 {s.sucursal.codigo} · {s.sucursal.nombre}
               </div>
-              <span className={`rounded-full px-3 py-1 text-sm font-bold text-white ${s.online ? 'bg-marca-600' : 'bg-red-600'}`}>{s.online ? 'En línea' : 'Desconectada'}</span>
+              <Etiqueta tono={s.online ? 'ok' : 'error'}>{s.online ? 'En línea' : 'Desconectada'}</Etiqueta>
             </div>
             <div className="mt-2 text-sm text-slate-600">
               Último contacto: {s.ultimoHeartbeat ? new Date(s.ultimoHeartbeat).toLocaleString('es') : 'nunca'}
@@ -164,11 +134,11 @@ export function Monitoreo() {
               )}
             </div>
             {s.alertas.map((a: string) => (
-              <div key={a} className="mt-2 rounded bg-red-50 px-2 py-1 text-red-700">
-                ⚠ {a}
+              <div key={a} className="mt-2 flex items-center gap-2 rounded-lg bg-red-50 px-3 py-2 text-red-700">
+                <IconoAlerta /> {a}
               </div>
             ))}
-          </div>
+          </Tarjeta>
         ))}
       </div>
     </div>
@@ -189,8 +159,7 @@ export function Backups() {
   }, []);
   return (
     <div className="space-y-4">
-      <div className="flex">
-        <h1 className="flex-1 text-2xl font-bold">Copias de seguridad</h1>
+      <EncabezadoPagina titulo="Copias de seguridad">
         <Boton
           variante="primario"
           disabled={corriendo}
@@ -208,42 +177,45 @@ export function Backups() {
         >
           {corriendo ? 'Ejecutando…' : 'Hacer backup ahora'}
         </Boton>
-      </div>
+      </EncabezadoPagina>
       {estado && (
-        <div className="rounded-xl bg-white p-4 shadow">
-          <div>Carpeta: {estado.directorio}</div>
+        <div className="rounded-xl border bg-white p-4">
+          <div className="break-all">Carpeta: {estado.directorio}</div>
           <div>Copia externa: {estado.directorioExterno ?? <span className="text-red-600">no configurada</span>}</div>
           <div>Último backup exitoso: {estado.ultimoOk ? new Date(estado.ultimoOk.creadoEn).toLocaleString('es') : 'ninguno'}</div>
           {estado.alertas.map((a: string) => (
-            <div key={a} className="mt-2 rounded bg-red-50 px-2 py-1 text-red-700">
-              ⚠ {a}
+            <div key={a} className="mt-2 flex items-center gap-2 rounded-lg bg-red-50 px-3 py-2 text-red-700">
+              <IconoAlerta /> {a}
             </div>
           ))}
           <div className="mt-2 text-sm text-slate-500">Para restaurar use scripts\restore-db.ps1 (detenga antes el servicio de la API).</div>
         </div>
       )}
-      <table className="w-full rounded-xl bg-white text-left shadow">
-        <thead className="bg-slate-100 text-sm text-slate-600">
-          <tr>
-            <th className="p-3">Fecha</th>
-            <th>Tipo</th>
-            <th>Resultado</th>
-            <th>Tamaño</th>
-            <th>Archivo</th>
-          </tr>
-        </thead>
-        <tbody>
-          {lista.map((b) => (
-            <tr key={b.id} className="border-t">
-              <td className="p-3">{new Date(b.creadoEn).toLocaleString('es')}</td>
-              <td>{b.tipo}</td>
-              <td className={b.ok ? 'text-marca-700' : 'text-red-600'}>{b.ok ? 'OK' : b.error}</td>
-              <td>{b.tamano ? `${(b.tamano / 1048576).toFixed(1)} MB` : '—'}</td>
-              <td className="font-mono text-xs">{b.archivo}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+      <Tabla
+        marco
+        filas={lista}
+        clave={(b) => b.id}
+        vacio="Todavía no hay copias de seguridad"
+        movil={(b) => (
+          <div className="flex items-start gap-3">
+            <div className="min-w-0 flex-1">
+              <div className="font-medium">{new Date(b.creadoEn).toLocaleString('es')}</div>
+              <div className="text-sm text-slate-500">
+                {b.tipo} {b.tamano ? `· ${(b.tamano / 1048576).toFixed(1)} MB` : ''}
+              </div>
+              {!b.ok && <div className="break-words text-sm text-red-700">{b.error}</div>}
+            </div>
+            <Etiqueta tono={b.ok ? 'ok' : 'error'}>{b.ok ? 'Correcto' : 'Falló'}</Etiqueta>
+          </div>
+        )}
+        columnas={[
+          { titulo: 'Fecha', className: 'whitespace-nowrap', celda: (b) => new Date(b.creadoEn).toLocaleString('es') },
+          { titulo: 'Tipo', celda: (b) => b.tipo },
+          { titulo: 'Resultado', celda: (b) => (b.ok ? <Etiqueta tono="ok">Correcto</Etiqueta> : <span className="text-red-700">{b.error}</span>) },
+          { titulo: 'Tamaño', derecha: true, className: 'whitespace-nowrap', celda: (b) => (b.tamano ? `${(b.tamano / 1048576).toFixed(1)} MB` : '—') },
+          { titulo: 'Archivo', celda: (b) => <span className="font-mono text-xs">{b.archivo}</span> },
+        ]}
+      />
     </div>
   );
 }
@@ -260,8 +232,7 @@ export function Auditoria() {
   }, []);
   return (
     <div className="space-y-4">
-      <div className="flex items-center gap-2">
-        <h1 className="flex-1 text-2xl font-bold">Auditoría</h1>
+      <EncabezadoPagina titulo="Auditoría">
         <select className={inputCls} value={accion} onChange={(e) => setAccion(e.target.value)}>
           <option value="">Todas las acciones</option>
           {['venta.anular', 'venta.descuento', 'venta.cambio_precio', 'venta.reimprimir', 'caja.retiro', 'caja.ingreso', 'turno.diferencia_arqueo', 'autorizacion:venta.anular_item', 'inventario.ajuste', 'inventario.merma', 'inventario.compra'].map((a) => (
@@ -269,32 +240,39 @@ export function Auditoria() {
           ))}
         </select>
         <Boton onClick={cargar}>Filtrar</Boton>
-      </div>
-      <table className="w-full rounded-xl bg-white text-left shadow">
-        <thead className="bg-slate-100 text-sm text-slate-600">
-          <tr>
-            <th className="p-3">Fecha</th>
-            <th>Acción</th>
-            <th>Usuario</th>
-            <th>Autorizó</th>
-            <th>Motivo / detalle</th>
-          </tr>
-        </thead>
-        <tbody>
-          {items.map((a) => (
-            <tr key={a.id} className="border-t align-top">
-              <td className="p-3 whitespace-nowrap">{new Date(a.creadoEn).toLocaleString('es')}</td>
-              <td className="font-mono text-sm">{a.accion}</td>
-              <td>{usuarios[a.usuarioId] ?? ''}</td>
-              <td>{a.autorizadoPorId ? usuarios[a.autorizadoPorId] ?? '' : ''}</td>
-              <td className="max-w-md text-sm text-slate-600">
+      </EncabezadoPagina>
+      <Tabla
+        marco
+        filas={items}
+        clave={(a) => a.id}
+        vacio="Sin registros"
+        movil={(a) => (
+          <>
+            <div className="break-words font-mono text-sm font-semibold">{a.accion}</div>
+            <div className="text-sm text-slate-500">
+              {new Date(a.creadoEn).toLocaleString('es')} · {usuarios[a.usuarioId] ?? '—'}
+            </div>
+            {a.autorizadoPorId && <div className="text-sm text-slate-600">Autorizó: {usuarios[a.autorizadoPorId] ?? '—'}</div>}
+            {a.motivo && <div className="text-sm">{a.motivo}</div>}
+          </>
+        )}
+        columnas={[
+          { titulo: 'Fecha', className: 'whitespace-nowrap align-top', celda: (a) => new Date(a.creadoEn).toLocaleString('es') },
+          { titulo: 'Acción', className: 'align-top', celda: (a) => <span className="font-mono text-sm">{a.accion}</span> },
+          { titulo: 'Usuario', className: 'align-top', celda: (a) => usuarios[a.usuarioId] ?? '' },
+          { titulo: 'Autorizó', className: 'align-top', celda: (a) => (a.autorizadoPorId ? (usuarios[a.autorizadoPorId] ?? '') : '') },
+          {
+            titulo: 'Motivo / detalle',
+            className: 'max-w-md text-sm text-slate-600',
+            celda: (a) => (
+              <>
                 {a.motivo}
-                {a.detalle && <div className="truncate font-mono text-xs text-slate-400">{JSON.stringify(a.detalle)}</div>}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+                {a.detalle && <div className="truncate font-mono text-xs text-slate-500">{JSON.stringify(a.detalle)}</div>}
+              </>
+            ),
+          },
+        ]}
+      />
     </div>
   );
 }

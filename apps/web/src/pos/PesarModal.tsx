@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { convertirPeso, unidadVentaPeso, type ProductoCaja, type UnidadPeso } from '@pos/shared';
 import { bridge } from '../lib/hardware';
 import { dinero } from '../lib/config';
-import { Boton, Modal, NumPad } from '../components/ui';
+import { Boton, elegidoCls, Modal, NumPad } from '../components/ui';
 
 const NOMBRES: Record<UnidadPeso, string> = { LB: 'Libras', KG: 'Kilos', G: 'Gramos' };
 const CORTO: Record<UnidadPeso, string> = { LB: 'lb', KG: 'kg', G: 'g' };
@@ -76,9 +76,9 @@ export function PesarModal({
 
   const resumen = (
     <div className="grid grid-cols-2 gap-3 text-center">
-      <div className="rounded-xl bg-slate-900 p-3 text-white">
-        <div className="text-sm opacity-70">Peso a cobrar</div>
-        <div className="font-mono text-4xl">{cantidad.toFixed(3)}</div>
+      <div className="rounded-xl bg-slate-100 p-3">
+        <div className="text-sm text-slate-600">Peso a cobrar</div>
+        <div className="text-4xl font-bold">{cantidad.toFixed(3)}</div>
         <div className="text-sm">
           {CORTO[unidadVenta]} {!manual && peso && (peso.estable ? '· estable' : '· estabilizando…')}
         </div>
@@ -114,17 +114,17 @@ export function PesarModal({
       <div className="grid grid-cols-2 gap-5">
         {/* Izquierda: unidad, lo escrito y el resultado */}
         <div className="flex flex-col gap-3">
-          <div className="text-sm font-semibold text-slate-500">1. ¿En qué unidad escribe el peso?</div>
+          <div className="text-lg font-semibold text-slate-800">1. ¿En qué unidad escribe el peso?</div>
           <div className="grid grid-cols-3 gap-2">
             {(['LB', 'KG', 'G'] as UnidadPeso[]).map((u) => (
-              <Boton key={u} variante={u === unidadManual ? 'primario' : 'secundario'} className="h-14 text-lg" onClick={() => elegirUnidad(u)}>
+              <Boton key={u} aria-pressed={u === unidadManual} className={`h-14 text-lg ${u === unidadManual ? elegidoCls : ''}`} onClick={() => elegirUnidad(u)}>
                 {NOMBRES[u]}
               </Boton>
             ))}
           </div>
-          <div className="text-sm font-semibold text-slate-500">2. Escriba el peso</div>
-          <div className="rounded-xl border-2 border-slate-300 p-2 text-right text-4xl font-bold">
-            <span className="font-mono">{valor || '0'}</span> <span className="text-2xl text-slate-500">{CORTO[unidadManual]}</span>
+          <div className="text-lg font-semibold text-slate-800">2. Escriba el peso</div>
+          <div className="rounded-xl border border-slate-300 p-2 text-right text-4xl font-bold">
+            <span>{valor || '0'}</span> <span className="text-2xl text-slate-500">{CORTO[unidadManual]}</span>
           </div>
           <div className="h-6 text-center text-lg text-slate-600">
             {unidadManual !== unidadVenta && Number(valor) > 0 && (

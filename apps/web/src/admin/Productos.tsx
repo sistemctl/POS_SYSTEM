@@ -5,7 +5,8 @@ import { del, descargar, get, leerComoDataUrl, post, put, urlMedia } from '../li
 import { dinero } from '../lib/config';
 import { parametros, useParametros } from '../store/parametros';
 import { usePermiso } from '../store/sesion';
-import { Boton, Campo, inputCls, Modal, toast } from '../components/ui';
+import { Boton, Campo, EncabezadoPagina, Etiqueta, inputCls, Modal, Tabla, toast } from '../components/ui';
+import { IconoCamara, IconoDerecha, IconoDescargar, IconoHoja, IconoIzquierda, IconoMas } from '../components/iconos';
 import ImportarProductos from './ImportarProductos';
 import { useModoServidor } from './AdminLayout';
 
@@ -43,6 +44,16 @@ interface Producto {
   categoria?: { nombre: string } | null;
   /** Existencia (solo en el listado) */
   stock?: string;
+}
+
+/** Existencia con su unidad; en rojo si está en el mínimo o por debajo */
+function existencia(p: Producto) {
+  return (
+    <span className={`font-semibold ${Number(p.stock ?? 0) <= Number(p.stockMinimo) ? 'text-red-700' : ''}`}>
+      {cantidad(p.stock ?? 0)}
+      {p.unidad !== 'UND' && <span className="ml-1 text-sm font-normal text-slate-500">{p.unidad.toLowerCase()}</span>}
+    </span>
+  );
 }
 
 const vacio = {
@@ -186,23 +197,22 @@ export default function Productos() {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center gap-2">
-        <h1 className="flex-1 text-2xl font-bold">Productos ({datos.total})</h1>
-        <input className={`${inputCls} w-80`} placeholder="Buscar nombre, SKU o código" value={buscar} onChange={(e) => setBuscar(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && (setPagina(1), cargar())} />
+      <EncabezadoPagina titulo={`Productos (${datos.total})`}>
+        <input className={`${inputCls} w-full sm:w-80`} placeholder="Buscar nombre, SKU o código" value={buscar} onChange={(e) => setBuscar(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && (setPagina(1), cargar())} />
         <Boton onClick={() => { setPagina(1); cargar(); }}>Buscar</Boton>
         {gestionar && (
           <>
-            <Boton onClick={() => nav('/admin/alta-rapida')}>📷 Escanear productos</Boton>
-            <Boton onClick={() => setImportando(true)}>📄 Importar Excel/CSV</Boton>
-            <Boton variante="primario" onClick={() => abrir()}>
-              + Nuevo
+            <Boton icono={IconoCamara} onClick={() => nav('/admin/alta-rapida')}>Escanear</Boton>
+            <Boton icono={IconoHoja} onClick={() => setImportando(true)}>Importar Excel</Boton>
+            <Boton variante="primario" icono={IconoMas} onClick={() => abrir()}>
+              Nuevo
             </Boton>
           </>
         )}
         {!gestionar && (
-          <Boton onClick={() => descargar('/catalogo/exportar', 'productos.xlsx').catch((e) => toast.error(e.message))}>⬇ Exportar Excel</Boton>
+          <Boton icono={IconoDescargar} onClick={() => descargar('/catalogo/exportar', 'productos.xlsx').catch((e) => toast.error(e.message))}>Exportar Excel</Boton>
         )}
-      </div>
+      </EncabezadoPagina>
       {importando && (
         <ImportarProductos
           onCerrar={() => setImportando(false)}
@@ -217,13 +227,13 @@ export default function Productos() {
         <div className="flex flex-wrap items-center gap-2 rounded-xl bg-white p-3">
           <span className="font-semibold">Categorías:</span>
           {categorias.map((c) => (
-            <span key={c.id} className="rounded-full px-3 py-1 text-white" style={{ background: c.color ?? '#64748b' }}>
+            <span key={c.id} className="flex items-center gap-2 rounded-md bg-slate-100 px-3 py-1">
+              <span className="h-2.5 w-2.5 rounded-full" style={{ background: c.color ?? '#64748b' }} />
               {c.nombre}
             </span>
           ))}
-          <input className={`${inputCls} h-10 w-48`} placeholder="Nueva categoría" value={nuevaCat} onChange={(e) => setNuevaCat(e.target.value)} />
+          <input className={`${inputCls} w-48`} placeholder="Nueva categoría" value={nuevaCat} onChange={(e) => setNuevaCat(e.target.value)} />
           <Boton
-            className="h-10 min-h-0"
             onClick={async () => {
               if (!nuevaCat.trim()) return;
               try {
@@ -240,52 +250,58 @@ export default function Productos() {
         </div>
       )}
 
-      <table className="w-full overflow-hidden rounded-xl bg-white text-left shadow">
-        <thead className="bg-slate-100 text-sm text-slate-600">
-          <tr>
-            <th className="p-3">SKU</th>
-            <th>Nombre</th>
-            <th>Categoría</th>
-            <th>Códigos</th>
-            <th className="text-right">Precio</th>
-            <th className="text-right">Costo</th>
-            <th className="text-right">Existencia</th>
-            <th className="text-center">Estado</th>
-          </tr>
-        </thead>
-        <tbody>
-          {datos.items.map((p) => (
-            <tr key={p.id} className="cursor-pointer border-t hover:bg-slate-50" onClick={() => abrir(p)}>
-              <td className="p-3 font-mono">{p.sku}</td>
-              <td>
-                {p.nombre} {p.pesable && <span className="rounded bg-amber-100 px-1 text-xs">PESO · PLU {p.plu}</span>}
-              </td>
-              <td>{p.categoria?.nombre}</td>
-              <td className="font-mono text-sm">{p.codigos.map((c) => c.codigo).join(', ')}</td>
-              <td className="text-right">{dinero(p.precio)}</td>
-              <td className="text-right text-slate-500">{dinero(p.costo)}</td>
-              <td className={`text-right font-semibold ${Number(p.stock ?? 0) <= Number(p.stockMinimo) ? 'text-red-600' : ''}`}>
-                {Number(p.stock ?? 0).toLocaleString('es', { maximumFractionDigits: 3 })}
-                {p.unidad !== 'UND' && <span className="ml-1 text-xs font-normal text-slate-500">{p.unidad.toLowerCase()}</span>}
-              </td>
-              <td className="text-center">{p.activo ? '✔' : <span className="text-red-600">Inactivo</span>}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+      <Tabla
+        marco
+        filas={datos.items}
+        clave={(p) => p.id}
+        onFila={abrir}
+        vacio="No se encontraron productos"
+        movil={(p) => (
+          <div className="flex items-start gap-3">
+            <div className="min-w-0 flex-1">
+              <div className="font-semibold text-slate-900">{p.nombre}</div>
+              <div className="text-sm text-slate-500">
+                {p.categoria?.nombre ?? 'Sin categoría'} · {p.sku}
+              </div>
+              {!p.activo && <Etiqueta tono="error">Inactivo</Etiqueta>}
+            </div>
+            <div className="shrink-0 text-right">
+              <div className="font-bold text-slate-900">{dinero(p.precio)}</div>
+              <div className="text-sm text-slate-600">Hay {existencia(p)}</div>
+            </div>
+          </div>
+        )}
+        columnas={[
+          { titulo: 'Código', celda: (p) => <span className="font-mono text-sm">{p.sku}</span> },
+          {
+            titulo: 'Nombre',
+            celda: (p) => (
+              <>
+                <span className="font-medium text-slate-900">{p.nombre}</span> {p.pesable && <Etiqueta>Peso{p.plu ? ` · PLU ${p.plu}` : ''}</Etiqueta>}
+              </>
+            ),
+          },
+          { titulo: 'Categoría', celda: (p) => p.categoria?.nombre },
+          { titulo: 'Códigos de barras', celda: (p) => <span className="font-mono text-sm">{p.codigos.map((c) => c.codigo).join(', ')}</span> },
+          { titulo: 'Precio', derecha: true, className: 'whitespace-nowrap font-medium', celda: (p) => dinero(p.precio) },
+          { titulo: 'Costo', derecha: true, className: 'whitespace-nowrap text-slate-500', celda: (p) => dinero(p.costo) },
+          { titulo: 'Existencia', derecha: true, className: 'whitespace-nowrap', celda: existencia },
+          { titulo: 'Estado', celda: (p) => (p.activo ? <Etiqueta tono="ok">Activo</Etiqueta> : <Etiqueta tono="error">Inactivo</Etiqueta>) },
+        ]}
+      />
       <div className="flex justify-center gap-2">
-        <Boton disabled={pagina <= 1} onClick={() => setPagina(pagina - 1)}>
-          ◀
+        <Boton aria-label="Página anterior" disabled={pagina <= 1} onClick={() => setPagina(pagina - 1)}>
+          <IconoIzquierda />
         </Boton>
         <span className="self-center">Página {pagina}</span>
-        <Boton disabled={pagina * 50 >= datos.total} onClick={() => setPagina(pagina + 1)}>
-          ▶
+        <Boton aria-label="Página siguiente" disabled={pagina * 50 >= datos.total} onClick={() => setPagina(pagina + 1)}>
+          <IconoDerecha />
         </Boton>
       </div>
 
       {editando && f && (
         <Modal titulo={editando.id ? 'Editar producto' : 'Nuevo producto'} onCerrar={() => setEditando(null)} ancho="max-w-4xl">
-          <fieldset disabled={!gestionar} className="grid grid-cols-3 gap-4">
+          <fieldset disabled={!gestionar} className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <Campo etiqueta={editando.id ? 'Código interno' : 'Código interno (opcional)'}>
               <input
                 className={inputCls}
@@ -294,7 +310,7 @@ export default function Productos() {
                 onChange={(e) => set('sku', e.target.value)}
               />
             </Campo>
-            <div className="col-span-2">
+            <div className="md:col-span-2">
               <Campo etiqueta="Nombre">
                 <input className={inputCls} value={f.nombre} onChange={(e) => set('nombre', e.target.value)} />
               </Campo>
@@ -362,14 +378,14 @@ export default function Productos() {
             <Campo etiqueta="Color del botón">
               <input type="color" className="h-12 w-24" value={f.color || '#94a3b8'} onChange={(e) => set('color', e.target.value)} />
             </Campo>
-            <div className="col-span-2">
+            <div className="md:col-span-2">
               <Campo etiqueta="Códigos de barras (uno por línea)">
-                <textarea className="h-28 rounded-lg border-2 border-slate-300 p-2 font-mono" value={f.codigos} onChange={(e) => set('codigos', e.target.value)} />
+                <textarea className="h-28 rounded-lg border border-slate-300 p-2 font-mono" value={f.codigos} onChange={(e) => set('codigos', e.target.value)} />
               </Campo>
             </div>
             <div>
               <Campo etiqueta="Imagen (opcional)">
-                <input type="file" accept="image/*" onChange={(e) => e.target.files?.[0] && imagen(e.target.files[0])} />
+                <input className="w-full" type="file" accept="image/*" onChange={(e) => e.target.files?.[0] && imagen(e.target.files[0])} />
               </Campo>
               {f.imagen && (
                 <div className="mt-2 flex items-center gap-2">
@@ -380,9 +396,9 @@ export default function Productos() {
                 </div>
               )}
             </div>
-            <div className="col-span-3">
+            <div className="md:col-span-3">
               <div className="mb-1 text-sm font-semibold text-slate-600">Precio por sucursal (opcional, reemplaza el precio general)</div>
-              <div className="grid grid-cols-3 gap-2">
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
                 {sucursales.map((s) => {
                   const ps = f.preciosSucursal.find((x) => x.sucursalId === s.id);
                   return (
@@ -404,14 +420,14 @@ export default function Productos() {
               </div>
             </div>
             {verExistencia && (
-              <div className="col-span-3 rounded-lg border border-emerald-200 bg-emerald-50 p-3">
-                <div className="mb-2 text-sm font-semibold text-emerald-900">
+              <div className="md:col-span-3 rounded-lg bg-slate-50 p-3">
+                <div className="mb-2 text-sm font-semibold text-slate-700">
                   Existencia {ajustarExistencia && <span className="font-normal">· escriba la cantidad real para corregirla (vacío = no cambiar)</span>}
                 </div>
                 {!existencias ? (
                   <div className="text-sm text-slate-500">Cargando…</div>
                 ) : (
-                  <div className="grid grid-cols-3 gap-3">
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                     {existencias.map((s) => (
                       <Campo key={s.id} etiqueta={`${s.nombre}: ${cantidad(s.stock)}${f.unidad !== 'UND' ? ' ' + f.unidad.toLowerCase() : ''}`}>
                         <input
@@ -426,7 +442,7 @@ export default function Productos() {
                           onChange={(e) => setNuevaExistencia((x) => ({ ...x, [s.id]: e.target.value }))}
                         />
                         {s.pendiente !== null && (
-                          <div className="mt-1 text-xs text-amber-700">⏳ Pendiente en la tienda: {cantidad(s.pendiente)} (se aplica al sincronizar)</div>
+                          <div className="mt-1 text-xs text-amber-700">Pendiente en la tienda: {cantidad(s.pendiente)} (se aplica al sincronizar)</div>
                         )}
                       </Campo>
                     ))}
@@ -452,7 +468,7 @@ export default function Productos() {
               ) : (
                 <span />
               )}
-              <Boton variante="primario" className="w-48" onClick={guardar}>
+              <Boton variante="primario" className="min-w-36 sm:w-48" onClick={guardar}>
                 Guardar
               </Boton>
             </div>

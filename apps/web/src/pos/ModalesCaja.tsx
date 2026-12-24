@@ -7,7 +7,8 @@ import { abrirCajon, errorHardware, imprimirTicket } from '../lib/hardware';
 import { imprimirReporteCierre, type ResumenTurno } from '../lib/reporteCierre';
 import { useParametros } from '../store/parametros';
 import { useSesion } from '../store/sesion';
-import { Boton, Modal, NumPad, toast } from '../components/ui';
+import { Boton, elegidoCls, Etiqueta, Modal, NumPad, toast, Vacio } from '../components/ui';
+import type { Icono } from '../components/iconos';
 import { conAutorizacion, solicitarAutorizacion } from '../components/Autorizacion';
 import { TecladoVirtual } from '../components/TecladoVirtual';
 import { nombreEstadoVenta, nombreMetodo } from './metodos';
@@ -16,6 +17,7 @@ import { ATAJOS } from './shortcuts';
 // ───────── Más opciones: lo que no se usa en cada venta ─────────
 export interface OpcionCaja {
   texto: string;
+  icono: Icono;
   ayuda: string;
   onClick: () => void;
   /** Si viene, la opción no se puede usar y se muestra este motivo */
@@ -33,15 +35,18 @@ export function MasOpcionesModal({ opciones, onCerrar }: { opciones: OpcionCaja[
             key={o.texto}
             disabled={!!o.bloqueada}
             onClick={o.onClick}
-            className={`btn-touch flex min-h-[88px] flex-col items-start justify-center border-2 px-4 py-2 text-left ${
-              o.peligro ? 'border-red-200 bg-red-50 text-red-800' : 'border-slate-200 bg-white text-slate-800'
+            className={`btn-touch flex min-h-[88px] items-center gap-4 border px-4 py-2 text-left ${
+              o.peligro ? 'border-red-200 bg-white text-red-700 hover:bg-red-50' : 'border-slate-300 bg-white text-slate-800 hover:bg-slate-50'
             }`}
           >
-            <span className="flex w-full items-center justify-between text-xl">
-              {o.texto}
-              {o.atajo && <span className="text-xs font-normal text-slate-400">{o.atajo}</span>}
+            <o.icono className="h-6 w-6" />
+            <span className="flex min-w-0 flex-1 flex-col">
+              <span className="flex items-center justify-between text-xl">
+                {o.texto}
+                {o.atajo && <span className="text-sm font-normal text-slate-500">{o.atajo}</span>}
+              </span>
+              <span className={`text-sm font-normal ${o.bloqueada ? 'text-amber-800' : 'text-slate-500'}`}>{o.bloqueada ?? o.ayuda}</span>
             </span>
-            <span className={`text-sm font-normal ${o.bloqueada ? 'text-amber-700' : 'text-slate-500'}`}>{o.bloqueada ?? o.ayuda}</span>
           </button>
         ))}
       </div>
@@ -63,7 +68,7 @@ const PASOS_AYUDA: { titulo: string; pasos: string[] }[] = [
   {
     titulo: 'Cobrar',
     pasos: [
-      'Toque el botón verde «COBRAR».',
+      'Toque el botón «COBRAR».',
       'Efectivo: toque el billete que le dio el cliente. La venta queda lista y sale el cambio en grande.',
       'Tarjeta o Nequi: toque la forma de pago y luego «Cobrar con…».',
       'Si paga con dos formas (ej. efectivo + Nequi), agregue cada parte y toque «Finalizar venta».',
@@ -104,7 +109,7 @@ export function AyudaModal({ onCerrar }: { onCerrar: () => void }) {
       <div className="grid grid-cols-2 gap-4">
         {PASOS_AYUDA.map((s) => (
           <div key={s.titulo} className="rounded-xl bg-slate-50 p-4">
-            <div className="mb-2 text-xl font-bold text-marca-700">{s.titulo}</div>
+            <div className="mb-2 text-xl font-bold text-slate-900">{s.titulo}</div>
             <ol className="list-decimal space-y-1 pl-5 text-lg">
               {s.pasos.map((p) => (
                 <li key={p}>{p}</li>
@@ -113,12 +118,12 @@ export function AyudaModal({ onCerrar }: { onCerrar: () => void }) {
           </div>
         ))}
       </div>
-      <div className="mt-4 rounded-xl border-2 border-slate-200 p-4">
+      <div className="mt-4 rounded-xl border p-4">
         <div className="mb-2 font-bold">Teclas rápidas (teclado)</div>
         <div className="grid grid-cols-4 gap-x-4 gap-y-1">
           {atajos.map(([k, t]) => (
             <div key={k}>
-              <span className="mr-2 inline-block w-10 rounded bg-slate-200 text-center font-mono font-bold">{k}</span>
+              <span className="mr-2 inline-block w-10 rounded bg-slate-100 text-center text-sm font-bold">{k}</span>
               {t}
             </div>
           ))}
@@ -173,7 +178,7 @@ export function VentasTurnoModal({ onCerrar }: { onCerrar: () => void }) {
         <div className="mb-3 text-lg">
           Total: <b>{dinero(anulando.total)}</b>. Indique el motivo:
         </div>
-        <input className="mb-3 h-14 w-full rounded-xl border-2 px-3 text-xl" value={motivo} onChange={(e) => setMotivo(e.target.value)} />
+        <input className="mb-3 h-14 w-full rounded-xl border border-slate-300 px-3 text-xl" value={motivo} onChange={(e) => setMotivo(e.target.value)} />
         <TecladoVirtual valor={motivo} onChange={setMotivo} onEnter={anular} />
         <Boton variante="peligro" className="mt-3 w-full text-xl" onClick={anular}>
           Confirmar anulación
@@ -190,7 +195,7 @@ export function VentasTurnoModal({ onCerrar }: { onCerrar: () => void }) {
             <th className="p-2">Recibo</th>
             <th>Hora</th>
             <th className="text-right">Total</th>
-            <th>Estado</th>
+            <th className="pl-6">Estado</th>
             <th />
           </tr>
         </thead>
@@ -200,13 +205,15 @@ export function VentasTurnoModal({ onCerrar }: { onCerrar: () => void }) {
               <td className="p-2 font-mono">{v.numeroCompleto}</td>
               <td>{new Date(v.fecha).toLocaleTimeString('es')}</td>
               <td className="text-right font-bold">{dinero(v.total)}</td>
-              <td className={`font-semibold ${v.estado === 'ANULADA' ? 'text-red-600' : 'text-marca-700'}`}>{nombreEstadoVenta(v.estado)}</td>
+              <td className="pl-6">
+                <Etiqueta tono={v.estado === 'ANULADA' ? 'error' : 'ok'}>{nombreEstadoVenta(v.estado)}</Etiqueta>
+              </td>
               <td className="flex justify-end gap-2 p-1">
                 <Boton className="h-12 min-h-0" onClick={() => reimprimir(v.id)}>
                   Reimprimir
                 </Boton>
                 {v.estado !== 'ANULADA' && (
-                  <Boton variante="peligro" className="h-12 min-h-0" onClick={() => setAnulando(v)}>
+                  <Boton className="h-12 min-h-0 !text-red-700" onClick={() => setAnulando(v)}>
                     Anular
                   </Boton>
                 )}
@@ -215,7 +222,7 @@ export function VentasTurnoModal({ onCerrar }: { onCerrar: () => void }) {
           ))}
         </tbody>
       </table>
-      {!ventas.length && <div className="p-6 text-center text-slate-500">Sin ventas en este turno</div>}
+      {!ventas.length && <Vacio>Sin ventas en este turno</Vacio>}
     </Modal>
   );
 }
@@ -258,16 +265,16 @@ export function MovimientoCajaModal({ onCerrar }: { onCerrar: () => void }) {
   return (
     <Modal titulo="Movimiento de efectivo" onCerrar={onCerrar} ancho="max-w-4xl">
       <div className="mb-4 grid grid-cols-2 gap-3">
-        <Boton variante={tipo === 'RETIRO' ? 'alerta' : 'secundario'} className="h-16 text-xl" onClick={() => setTipo('RETIRO')}>
+        <Boton aria-pressed={tipo === 'RETIRO'} className={`h-16 text-xl ${tipo === 'RETIRO' ? elegidoCls : ''}`} onClick={() => setTipo('RETIRO')}>
           Retiro (sale dinero)
         </Boton>
-        <Boton variante={tipo === 'INGRESO' ? 'info' : 'secundario'} className="h-16 text-xl" onClick={() => setTipo('INGRESO')}>
+        <Boton aria-pressed={tipo === 'INGRESO'} className={`h-16 text-xl ${tipo === 'INGRESO' ? elegidoCls : ''}`} onClick={() => setTipo('INGRESO')}>
           Ingreso (entra dinero)
         </Boton>
       </div>
       {paso === 'monto' ? (
         <div className="mx-auto max-w-sm">
-          <div className="mb-3 rounded-xl border-2 p-3 text-right text-4xl font-bold">{dinero(monto || 0)}</div>
+          <div className="mb-3 rounded-xl border border-slate-300 p-3 text-right text-4xl font-bold">{dinero(monto || 0)}</div>
           <NumPad valor={monto} onChange={setMonto} onEnter={() => Number(monto) > 0 && setPaso('motivo')} />
         </div>
       ) : (
@@ -275,7 +282,7 @@ export function MovimientoCajaModal({ onCerrar }: { onCerrar: () => void }) {
           <div className="mb-2 text-lg">
             Monto: <b>{dinero(monto)}</b> · Motivo:
           </div>
-          <input className="mb-3 h-14 w-full rounded-xl border-2 px-3 text-xl" value={motivo} onChange={(e) => setMotivo(e.target.value)} />
+          <input className="mb-3 h-14 w-full rounded-xl border border-slate-300 px-3 text-xl" value={motivo} onChange={(e) => setMotivo(e.target.value)} />
           <TecladoVirtual valor={motivo} onChange={setMotivo} onEnter={enviar} />
           <div className="mt-3 flex gap-2">
             <Boton className="flex-1" onClick={() => setPaso('monto')}>
@@ -317,7 +324,7 @@ export function SuspendidasModal({ onRecuperar, onCerrar }: { onRecuperar: (data
           </Boton>
         ))}
       </div>
-      {!items.length && <div className="p-6 text-center text-slate-500">No hay ventas en espera</div>}
+      {!items.length && <Vacio>No hay ventas en espera</Vacio>}
     </Modal>
   );
 }
@@ -520,8 +527,8 @@ export function CerrarTurnoModal({
       <Modal titulo="Confirmar cierre de turno" onCerrar={() => setPaso('conteo')} ancho="max-w-4xl">
         <div className="grid grid-cols-[1fr_1fr] gap-5">
           <div>
-            <div className="rounded-xl bg-slate-900 p-4 text-center text-white">
-              <div className="text-sm opacity-70">Efectivo que entrega</div>
+            <div className="rounded-xl bg-slate-100 p-4 text-center">
+              <div className="text-sm text-slate-600">Efectivo que entrega</div>
               <div className="text-5xl font-bold">{dinero(total.toFixed(dec))}</div>
             </div>
             {total.isZero() && (
@@ -549,7 +556,7 @@ export function CerrarTurnoModal({
               {obsObligatoria ? 'El conteo no cuadra. Explique qué pasó (obligatorio):' : 'Observación (opcional):'}
             </div>
             <input
-              className={`mb-3 h-14 w-full rounded-xl border-2 px-3 text-xl ${obsObligatoria ? 'border-red-400' : ''}`}
+              className={`mb-3 h-14 w-full rounded-xl border px-3 text-xl ${obsObligatoria ? 'border-red-500' : 'border-slate-300'}`}
               value={observacion}
               onChange={(e) => setObservacion(e.target.value)}
               maxLength={500}
@@ -585,7 +592,7 @@ export function CerrarTurnoModal({
           )}
           {grupos.map((g) => (
             <div key={g.titulo} className={`mb-3 ${modoDirecto ? 'pointer-events-none opacity-40' : ''}`}>
-              <div className="mb-1 text-sm font-bold uppercase tracking-wide text-slate-500">{g.titulo}</div>
+              <div className="mb-2 text-lg font-semibold text-slate-800">{g.titulo}</div>
               <div className="grid grid-cols-3 gap-2">
                 {g.valores.map((d) => {
                   const n = editando === d ? Number(valor || 0) : (conteo[d] ?? 0);
@@ -593,8 +600,8 @@ export function CerrarTurnoModal({
                     <button
                       key={d}
                       onClick={() => seleccionar(d)}
-                      className={`btn-touch flex h-[clamp(3.5rem,10vh,5rem)] flex-col items-center justify-center border-2 ${
-                        editando === d ? 'border-marca-500 bg-marca-50' : n ? 'border-marca-100 bg-marca-50/50' : 'border-slate-200 bg-white'
+                      className={`btn-touch flex h-[clamp(3.5rem,10vh,5rem)] flex-col items-center justify-center border ${
+                        editando === d ? 'border-marca-600 bg-marca-50 ring-2 ring-marca-100' : n ? 'border-slate-300 bg-slate-100' : 'border-slate-300 bg-white'
                       }`}
                     >
                       <span className="text-xl">{dinero(d)}</span>
@@ -609,8 +616,8 @@ export function CerrarTurnoModal({
           ))}
         </div>
         <div className="space-y-3">
-          <div className="rounded-xl bg-slate-900 p-2 text-center text-white">
-            <div className="text-sm opacity-70">Total contado</div>
+          <div className="rounded-xl bg-slate-100 p-2 text-center">
+            <div className="text-sm text-slate-600">Total contado</div>
             <div className="text-3xl font-bold">{dinero(total.toFixed(dec))}</div>
           </div>
           {modoDirecto ? (
@@ -618,7 +625,7 @@ export function CerrarTurnoModal({
           ) : editando ? (
             <>
               <div className="text-center text-lg">¿Cuántos de {dinero(editando)} hay?</div>
-              <NumPad valor={valor} onChange={setValor} decimales={false} onEnter={siguiente} />
+              <NumPad valor={valor} onChange={setValor} decimales={false} onEnter={siguiente} varianteEnter="neutro" />
             </>
           ) : (
             <div className="rounded-xl bg-slate-50 p-3 text-center text-slate-600">Conteo terminado. Toque un billete o moneda para corregir.</div>
@@ -631,7 +638,7 @@ export function CerrarTurnoModal({
               Limpiar
             </Boton>
           </div>
-          <Boton variante="peligro" className="h-16 w-full text-2xl" onClick={irAConfirmar}>
+          <Boton variante="primario" className="h-16 w-full text-2xl" onClick={irAConfirmar}>
             Cerrar turno
           </Boton>
         </div>
@@ -639,7 +646,6 @@ export function CerrarTurnoModal({
     </Modal>
   );
 }
-
 
 function Fila({ a, b }: { a: string; b: string }) {
   return (

@@ -4,7 +4,8 @@ import { ApiError, del, get, post, put } from '../lib/api';
 import { dinero } from '../lib/config';
 import { useParametros } from '../store/parametros';
 import { usePermiso } from '../store/sesion';
-import { Boton, Campo, inputCls, toast } from '../components/ui';
+import { Boton, Campo, EncabezadoPagina, Etiqueta, inputCls, toast } from '../components/ui';
+import { IconoCamara } from '../components/iconos';
 import { useModoServidor } from './AdminLayout';
 
 interface Cargado {
@@ -203,17 +204,16 @@ export default function AltaRapida() {
 
   return (
     <div className="mx-auto max-w-5xl space-y-4">
-      <div className="flex flex-wrap items-center gap-3">
-        <h1 className="flex-1 text-2xl font-bold">Cargar productos escaneando</h1>
-        <div className="rounded-full bg-marca-100 px-4 py-2 text-lg font-semibold text-marca-800">{sesion.length} en esta sesión</div>
-      </div>
-      {!puede && <div className="rounded-xl bg-amber-50 p-3 text-amber-800">Necesita el permiso «Crear/editar productos».</div>}
+      <EncabezadoPagina titulo="Cargar productos escaneando">
+        <div className="text-slate-600">{sesion.length} en esta sesión</div>
+      </EncabezadoPagina>
+      {!puede && <div className="rounded-xl bg-amber-50 p-3 text-amber-900">Necesita el permiso «Crear/editar productos».</div>}
 
-      <div className="rounded-2xl bg-white p-4 shadow">
+      <div className="rounded-xl border bg-white p-4">
         <div className="flex flex-wrap gap-2">
           <input
             ref={refCodigo}
-            className="h-16 min-w-0 flex-1 rounded-xl border-4 border-marca-500 px-4 font-mono text-3xl focus:outline-none"
+            className="h-16 min-w-0 flex-1 max-sm:basis-full rounded-xl border border-slate-300 px-4 text-2xl focus:border-marca-600 focus:outline-none focus:ring-2 focus:ring-marca-100 max-sm:text-lg"
             placeholder="Escanee o escriba el código"
             inputMode="numeric"
             value={codigo}
@@ -224,8 +224,8 @@ export default function AltaRapida() {
           <Boton variante="primario" className="h-16 w-32" disabled={!puede || !codigo || buscando} onClick={() => procesar(codigo)}>
             {buscando ? '…' : 'Buscar'}
           </Boton>
-          <Boton className="h-16" disabled={!puede} onClick={() => setCamara(!camara)}>
-            📷 Cámara
+          <Boton className="h-16" icono={IconoCamara} disabled={!puede} onClick={() => setCamara(!camara)}>
+            Cámara
           </Boton>
         </div>
         {camara && (
@@ -243,7 +243,7 @@ export default function AltaRapida() {
       </div>
 
       {(existente || nuevo) && (
-        <div className={`rounded-2xl p-4 shadow ${existente ? 'bg-sky-50' : 'bg-marca-50'}`}>
+        <div className={`rounded-xl border p-4 ${existente ? 'bg-sky-50' : 'bg-marca-50'}`}>
           <div className="mb-3 text-xl font-bold">
             {existente ? `Ya existe · ${existente.sku}` : `Producto nuevo · código ${nuevo}`}
           </div>
@@ -287,13 +287,13 @@ export default function AltaRapida() {
               </label>
             )}
             {nuevo && form.pesable && (
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 {(['KG', 'LB'] as const).map((u) => (
                   <button
                     key={u}
                     type="button"
                     onClick={() => setForm({ ...form, unidadPeso: u })}
-                    className={`btn-touch h-14 text-lg border ${form.unidadPeso === u ? 'bg-marca-600 text-white border-marca-600' : 'bg-white text-slate-800 border-slate-300'}`}
+                    className={`btn-touch h-14 text-lg border ${form.unidadPeso === u ? 'border-marca-600 bg-marca-50 text-marca-800' : 'border-slate-300 bg-white text-slate-800'}`}
                   >
                     Precio por {u === 'KG' ? 'kilo' : 'libra'}
                   </button>
@@ -315,18 +315,18 @@ export default function AltaRapida() {
       )}
 
       {sesion.length > 0 && (
-        <div className="rounded-2xl bg-white shadow">
+        <div className="rounded-xl border bg-white">
           {sesion.map((c) => (
-            <div key={c.id} className="flex items-center gap-3 border-b px-4 py-2">
-              <span>{c.accion === 'creado' ? '🆕' : '✏️'}</span>
+            <div key={c.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b px-4 py-2">
+              <Etiqueta tono={c.accion === 'creado' ? 'ok' : 'neutro'}>{c.accion === 'creado' ? 'Nuevo' : 'Editado'}</Etiqueta>
               <span className="w-40 truncate font-mono text-sm">{c.codigo}</span>
-              <span className="flex-1 truncate text-lg">{c.nombre}</span>
+              <span className="min-w-0 flex-1 truncate text-lg max-sm:basis-full">{c.nombre}</span>
               <span className="font-semibold">{dinero(c.precio)}</span>
               <Boton className="h-11 min-h-0" onClick={() => procesar(c.codigo)}>
                 Editar
               </Boton>
               {c.accion === 'creado' && (
-                <Boton variante="peligro" className="h-11 min-h-0" onClick={() => deshacer(c)}>
+                <Boton className="h-11 min-h-0 !text-red-700" onClick={() => deshacer(c)}>
                   Deshacer
                 </Boton>
               )}
@@ -385,6 +385,6 @@ export function Camara({ onCodigo }: { onCodigo: (c: string) => void }) {
     };
   }, []);
 
-  if (error) return <div className="mt-3 rounded-lg bg-amber-50 p-3 text-amber-800">{error}</div>;
+  if (error) return <div className="mt-3 rounded-xl bg-amber-50 p-3 text-amber-900">{error}</div>;
   return <video ref={video} className="mt-3 max-h-72 w-full rounded-xl bg-black object-cover" muted playsInline />;
 }

@@ -73,29 +73,33 @@ export function CobroModal({
       <div className="grid grid-cols-[1fr_340px] gap-5">
         <div className="space-y-4">
           <div className="grid grid-cols-3 gap-3 text-center">
-            <div className="rounded-xl bg-slate-900 p-3 text-white">
-              <div className="text-sm opacity-70">Total a pagar</div>
+            <div className="rounded-xl bg-slate-100 p-3">
+              <div className="text-sm text-slate-600">Total a pagar</div>
               <div className="text-3xl font-bold">{dinero(total)}</div>
             </div>
-            <div className="rounded-xl bg-amber-100 p-3">
+            <div className={`rounded-xl p-3 ${pagos.length && faltante.gt(0) ? 'bg-amber-100' : 'bg-slate-100'}`}>
               <div className="text-sm text-slate-600">Falta</div>
               <div className="text-3xl font-bold">{dinero(faltante.toFixed(dec))}</div>
             </div>
-            <div className="rounded-xl bg-marca-100 p-3">
+            <div className={`rounded-xl p-3 ${Number(vuelto) > 0 ? 'bg-marca-100 text-marca-800' : 'bg-slate-100'}`}>
               <div className="text-sm text-slate-600">Cambio (devuelta)</div>
-              <div className="text-3xl font-bold text-marca-700">{dinero(vuelto)}</div>
+              <div className="text-3xl font-bold">{dinero(vuelto)}</div>
             </div>
           </div>
 
           <div>
-            <div className="mb-1 text-sm font-bold uppercase tracking-wide text-slate-500">1. ¿Cómo paga el cliente?</div>
+            <div className="mb-2 text-lg font-semibold text-slate-800">1. ¿Cómo paga el cliente?</div>
             <div className="grid gap-2" style={{ gridTemplateColumns: `repeat(${Math.max(1, METODOS.length)}, minmax(0, 1fr))` }}>
               {METODOS.map((m) => (
                 <button
                   key={m.id}
+                  aria-pressed={metodo === m.id}
                   onClick={() => setMetodo(m.id)}
-                  className={`btn-touch h-16 text-lg text-white ${m.color} ${metodo === m.id ? 'ring-4 ring-amber-400 ring-offset-2' : 'opacity-60'}`}
+                  className={`btn-touch flex h-20 flex-col items-center justify-center gap-1 border-2 px-1 text-base leading-tight ${
+                    metodo === m.id ? 'border-marca-600 bg-marca-50 text-marca-800' : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+                  }`}
                 >
+                  <m.icono className="h-6 w-6" />
                   {m.nombre}
                 </button>
               ))}
@@ -105,7 +109,7 @@ export function CobroModal({
           <div>
             {metodo === 'EFECTIVO' ? (
               <>
-                <div className="mb-1 text-sm font-bold uppercase tracking-wide text-slate-500">2. Toque el billete que le entregó</div>
+                <div className="mb-2 text-lg font-semibold text-slate-800">2. Toque el billete que le entregó</div>
                 <div className="grid grid-cols-4 gap-2">
                   <Boton variante="primario" className="h-16 text-lg" onClick={exacto} disabled={faltante.lte(0) || procesando}>
                     Pago exacto
@@ -120,9 +124,9 @@ export function CobroModal({
               </>
             ) : (
               <>
-                <div className="mb-1 text-sm font-bold uppercase tracking-wide text-slate-500">2. Confirme el pago con {nombreMetodo}</div>
+                <div className="mb-2 text-lg font-semibold text-slate-800">2. Confirme el pago con {nombreMetodo}</div>
                 <input
-                  className="mb-2 h-14 w-full rounded-xl border-2 border-slate-300 px-3 text-lg"
+                  className="mb-2 h-14 w-full rounded-xl border border-slate-300 px-3 text-lg"
                   placeholder="N° de aprobación / referencia (opcional)"
                   value={referencia}
                   onChange={(e) => setReferencia(e.target.value)}
@@ -135,7 +139,7 @@ export function CobroModal({
           </div>
 
           {pagos.length > 0 && (
-            <div className="rounded-xl border-2 border-slate-200">
+            <div className="rounded-xl border">
               {pagos.map((x, i) => (
                 <div key={i} className="flex items-center justify-between border-b px-4 py-2 text-lg last:border-0">
                   <span>{METODOS_PAGO.find((m) => m.id === x.metodo)?.nombre}</span>
@@ -143,7 +147,7 @@ export function CobroModal({
                     <b>{dinero(x.monto)}</b>
                     <button
                       disabled={procesando}
-                      className="btn-touch h-10 min-h-0 bg-red-100 px-3 text-red-700"
+                      className="btn-touch h-11 min-h-0 px-3 text-red-700 hover:bg-red-50"
                       onClick={() => setPagos(pagos.filter((_, j) => j !== i))}
                     >
                       Quitar
@@ -164,25 +168,26 @@ export function CobroModal({
         </div>
 
         <div className="space-y-3">
-          <div className="rounded-xl border-2 border-slate-300 p-3 text-right text-3xl font-bold">{dinero(monto || 0)}</div>
+          <div className="rounded-xl border border-slate-300 p-3 text-right text-3xl font-bold">{dinero(monto || 0)}</div>
           <NumPad
             valor={monto}
             onChange={setMonto}
             decimales={dec > 0}
+            varianteEnter="neutro"
             onEnter={() => (monto ? agregar(monto, metodo, false) : listo && !procesando && onCobrar(pagos))}
           />
           {procesando ? (
             <div className="rounded-xl bg-slate-100 p-4 text-center text-xl font-semibold">Registrando venta…</div>
           ) : (
             listo && (
-              <div className="animate-pulse rounded-xl bg-marca-100 p-2 text-center text-lg font-semibold text-marca-800">
+              <div className="rounded-xl bg-marca-50 p-2 text-center text-lg font-semibold text-marca-800">
                 Pago completo: toque «Finalizar venta»
               </div>
             )
           )}
           <Boton
             variante="primario"
-            className={`h-20 w-full text-2xl ${listo ? 'ring-4 ring-acento' : ''}`}
+            className={`h-20 w-full text-2xl ${listo ? 'ring-4 ring-marca-100' : ''}`}
             disabled={!listo || procesando}
             onClick={() => onCobrar(pagos)}
           >

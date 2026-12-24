@@ -130,7 +130,7 @@ export function AutorizacionModal() {
             <div className="text-center text-lg">
               PIN de <b>{elegido.nombre}</b>
             </div>
-            <div className="h-14 rounded-xl border-2 border-slate-300 text-center text-4xl leading-[3.25rem] tracking-[0.5em]">
+            <div className="h-14 rounded-xl border border-slate-300 text-center text-4xl leading-[3.25rem] tracking-[0.5em]">
               {'•'.repeat(pin.length)}
             </div>
             <Boton className="w-full" onClick={() => setElegido(null)}>

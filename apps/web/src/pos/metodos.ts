@@ -1,12 +1,13 @@
 import type { MetodoPago } from '@pos/shared';
+import { IconoBillete, IconoBilletera, IconoCelular, IconoTarjeta, IconoTransferencia, type Icono } from '../components/iconos';
 
-/** Formas de pago con el nombre que entiende el cajero y su color en la pantalla de cobro. */
-export const METODOS_PAGO: { id: MetodoPago; nombre: string; color: string }[] = [
-  { id: 'EFECTIVO', nombre: 'Efectivo', color: 'bg-marca-600' },
-  { id: 'TARJETA', nombre: 'Tarjeta', color: 'bg-sky-600' },
-  { id: 'BILLETERA', nombre: 'Nequi / Daviplata', color: 'bg-violet-600' },
-  { id: 'TRANSFERENCIA', nombre: 'Transferencia', color: 'bg-slate-700' },
-  { id: 'OTRO', nombre: 'Otro', color: 'bg-stone-600' },
+/** Formas de pago con el nombre que entiende el cajero y su icono en la pantalla de cobro. */
+export const METODOS_PAGO: { id: MetodoPago; nombre: string; icono: Icono }[] = [
+  { id: 'EFECTIVO', nombre: 'Efectivo', icono: IconoBillete },
+  { id: 'TARJETA', nombre: 'Tarjeta', icono: IconoTarjeta },
+  { id: 'BILLETERA', nombre: 'Nequi / Daviplata', icono: IconoCelular },
+  { id: 'TRANSFERENCIA', nombre: 'Transferencia', icono: IconoTransferencia },
+  { id: 'OTRO', nombre: 'Otro', icono: IconoBilletera },
 ];
 
 /** "EFECTIVO" → "Efectivo". Si llega algo desconocido se muestra tal cual. */

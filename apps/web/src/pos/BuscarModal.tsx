@@ -30,7 +30,7 @@ export function BuscarModal({
       {aviso && <div className="mb-3 shrink-0 rounded-xl bg-amber-100 p-3 text-lg font-semibold text-amber-900">{aviso}</div>}
       <input
         autoFocus
-        className="mb-3 h-14 w-full shrink-0 rounded-xl border-2 border-slate-300 px-4 text-2xl"
+        className="mb-3 h-14 w-full shrink-0 rounded-xl border border-slate-300 px-4 text-2xl focus:border-marca-600 focus:outline-none focus:ring-2 focus:ring-marca-100"
         placeholder="Escriba parte del nombre (ej. arroz) o el código"
         value={texto}
         onChange={(e) => setTexto(e.target.value)}
@@ -39,8 +39,8 @@ export function BuscarModal({
       {/* Solo esta zona cambia y se desplaza; ocupa todo el espacio libre entre el campo y el teclado */}
       <div ref={lista} className="scroll-touch mb-3 grid min-h-0 flex-1 auto-rows-min grid-cols-3 content-start gap-2 [scrollbar-gutter:stable]">
         {resultados.map((p) => (
-          <button key={p.id} onClick={() => onElegir(p)} className="btn-touch flex flex-col items-start bg-slate-100 p-3 text-left">
-            <span className="text-lg">{p.nombre}</span>
+          <button key={p.id} onClick={() => onElegir(p)} className="btn-touch flex flex-col items-start justify-center border border-slate-300 bg-white p-3 text-left hover:bg-slate-50">
+            <span className="text-lg leading-tight">{p.nombre}</span>
             <span className="text-sm font-normal text-slate-500">
               {dinero(p.precio)}
               {p.pesable ? ` / ${p.unidad.toLowerCase()}` : ''} · {p.sku}

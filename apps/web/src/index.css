@@ -5,6 +5,9 @@
   --marca: #059669;
   --acento: #f59e0b;
   --boton-alto: 56px;
+  --fondo: #f4f5f7;
+  --borde: #e2e8f0;
+  --radio: 0.625rem;
 }
 
 @theme inline {
@@ -17,6 +20,19 @@
   --color-acento: var(--acento);
 }
 
+/* Tailwind 4 usa el color del texto como borde por defecto (líneas negras); aquí el gris de la interfaz */
+@layer base {
+  *,
+  ::before,
+  ::after {
+    border-color: var(--borde);
+  }
+  /* Por defecto un fieldset no se encoge por debajo de su contenido y ensancha la página en el celular */
+  fieldset {
+    min-width: 0;
+  }
+}
+
 html,
 body,
 #root {
@@ -25,7 +41,7 @@ body,
 
 body {
   margin: 0;
-  background: #eef2f6;
+  background: var(--fondo);
   color: #0f172a;
   font-family: 'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, sans-serif;
   font-variant-numeric: tabular-nums;
@@ -41,15 +57,21 @@ textarea {
   user-select: text;
 }
 
+input[type='checkbox'],
+input[type='radio'] {
+  accent-color: var(--marca);
+  flex-shrink: 0;
+}
+
 /* Botón táctil base: mínimo 56px, respuesta visual al presionar.
    En la capa «components» para que las clases de Tailwind (min-h-0, rounded-full, h-11…) puedan ajustarlo. */
 @layer components {
   .btn-touch {
     min-height: var(--boton-alto);
     min-width: 56px;
-    border-radius: 0.875rem;
+    border-radius: var(--radio);
     font-weight: 600;
-    transition: transform 0.06s ease, filter 0.06s ease, background-color 0.15s ease, box-shadow 0.15s ease;
+    transition: transform 0.06s ease, filter 0.06s ease, background-color 0.15s ease, border-color 0.15s ease;
   }
 }
 
@@ -61,8 +83,8 @@ textarea {
   animation: entra-linea 0.8s ease-out;
 }
 .btn-touch:active:not(:disabled) {
-  transform: scale(0.96);
-  filter: brightness(0.92);
+  transform: scale(0.98);
+  filter: brightness(0.94);
 }
 .btn-touch:disabled {
   opacity: 0.45;

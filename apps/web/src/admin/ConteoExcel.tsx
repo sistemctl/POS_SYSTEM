@@ -89,7 +89,7 @@ export default function ConteoExcel({ onCerrar, onTerminado }: { onCerrar: () =>
     <Modal titulo="Cargar conteo de inventario desde Excel" onCerrar={enCurso ? undefined : onCerrar} ancho="max-w-5xl">
       {!v && (
         <div className="space-y-4">
-          <div className="rounded-lg bg-sky-50 p-3 text-sky-900">
+          <div className="rounded-xl bg-sky-50 p-3 text-sky-900">
             Suba el mismo Excel con el que importó los productos. Se usa la columna <b>stock</b> (o <b>UNID CANTIDAD</b>, <b>cantidad</b>) y, para los
             productos caja, <b>stock_cajas</b> (o <b>Numero de caja</b>). Los productos se buscan por código de barras, SKU o, si no tienen código, por
             nombre. La existencia queda <b>igual a la del archivo</b> (si lo carga dos veces no se suma).
@@ -111,7 +111,7 @@ export default function ConteoExcel({ onCerrar, onTerminado }: { onCerrar: () =>
               [
                 ['Productos en el archivo', v.items.length, 'bg-slate-100'],
                 ['Cambian', v.cambios, 'bg-marca-50 text-marca-800'],
-                ['No encontrados', v.noEncontrados.length, v.noEncontrados.length ? 'bg-amber-100 text-amber-800' : 'bg-slate-100'],
+                ['No encontrados', v.noEncontrados.length, v.noEncontrados.length ? 'bg-amber-100 text-amber-900' : 'bg-slate-100'],
                 ['Con error', v.problemas.length, v.problemas.length ? 'bg-red-100 text-red-800' : 'bg-slate-100'],
               ] as const
             ).map(([t, n, cls]) => (
@@ -125,7 +125,7 @@ export default function ConteoExcel({ onCerrar, onTerminado }: { onCerrar: () =>
 
           {v.noEncontrados.length > 0 && (
             <details className="rounded-lg border border-amber-300 p-3">
-              <summary className="cursor-pointer font-semibold text-amber-800">
+              <summary className="cursor-pointer font-semibold text-amber-900">
                 {v.noEncontrados.length} productos no existen en esta tienda (impórtelos primero en el central y espere la sincronización)
               </summary>
               <ul className="mt-2 max-h-40 overflow-auto text-sm">
@@ -152,7 +152,7 @@ export default function ConteoExcel({ onCerrar, onTerminado }: { onCerrar: () =>
             </details>
           )}
 
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
             <label className="flex items-center gap-2">
               <input type="checkbox" checked={soloCambios} onChange={(e) => setSoloCambios(e.target.checked)} /> Mostrar solo los que cambian
             </label>
@@ -167,7 +167,7 @@ export default function ConteoExcel({ onCerrar, onTerminado }: { onCerrar: () =>
                   ])
                 }
               >
-                ⬇ Descargar pendientes
+                Descargar pendientes
               </Boton>
             )}
           </div>
@@ -190,11 +190,11 @@ export default function ConteoExcel({ onCerrar, onTerminado }: { onCerrar: () =>
                     <tr key={i.productoId} className="border-t">
                       <td className="p-2 text-slate-500">{i.fila}</td>
                       <td className="p-2">
-                        {i.nombre} <span className="text-sm text-slate-400">{i.sku}</span>
+                        {i.nombre} <span className="text-sm text-slate-500">{i.sku}</span>
                       </td>
                       <td className="p-2 text-right">{cant(i.sistema, i.unidad)}</td>
                       <td className="p-2 text-right font-semibold">{cant(i.contado, i.unidad)}</td>
-                      <td className={`p-2 text-right font-semibold ${d > 0 ? 'text-green-700' : d < 0 ? 'text-red-700' : 'text-slate-400'}`}>
+                      <td className={`p-2 text-right font-semibold ${d > 0 ? 'text-marca-800' : d < 0 ? 'text-red-700' : 'text-slate-500'}`}>
                         {d > 0 ? '+' : ''}
                         {cant(i.diferencia, i.unidad)}
                       </td>
@@ -212,7 +212,7 @@ export default function ConteoExcel({ onCerrar, onTerminado }: { onCerrar: () =>
             </table>
           </div>
 
-          <div className="flex items-center justify-end gap-2">
+          <div className="flex flex-wrap items-center justify-end gap-2">
             {enCurso && (
               <span className="text-slate-600">
                 Guardando {aplicando} de {v.cambios}…

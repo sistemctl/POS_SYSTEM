@@ -48,14 +48,23 @@ export function EstadoConexion() {
   };
 
   if (!servidor) {
-    return <span className="rounded-full bg-red-600 px-3 py-1 text-sm font-bold text-white">● Sin servidor de tienda</span>;
+    return <span className="rounded-md bg-red-600 px-3 py-1.5 text-sm font-bold text-white">Sin servidor de tienda</span>;
   }
+  // Todo bien: discreto, con el color de texto de donde esté. Solo resalta cuando hay un problema.
+  const enLinea = (
+    <>
+      <span className="h-2 w-2 rounded-full bg-emerald-400" /> En línea
+    </>
+  );
   if (!sync || sync.modo === 'central') {
-    return <span className="rounded-full bg-marca-600 px-3 py-1 text-sm font-bold text-white">● En línea</span>;
+    return <span className="flex items-center gap-2 px-2 text-sm font-medium">{enLinea}</span>;
   }
   return (
-    <button onClick={forzar} className={`rounded-full px-3 py-1 text-sm font-bold text-white ${sync.online ? 'bg-marca-600' : 'bg-amber-500'}`}>
-      ● {sync.online ? 'En línea' : 'Sin internet (vendiendo local)'}
+    <button
+      onClick={forzar}
+      className={`flex min-h-11 items-center gap-2 rounded-md px-2 text-sm font-medium ${sync.online ? '' : 'bg-amber-400 px-3 font-bold text-amber-950'}`}
+    >
+      {sync.online ? enLinea : 'Sin internet (vendiendo local)'}
       {sync.ventasPendientes > 0 && ` · ${sync.ventasPendientes} por subir`}
     </button>
   );

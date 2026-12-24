@@ -1,7 +1,8 @@
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { descargar, get } from "../lib/api";
 import { cantidad as fmtCantidad, dinero } from "../lib/config";
-import { Boton, Campo, inputCls, toast } from "../components/ui";
+import { Boton, Campo, EncabezadoPagina, Indicador, inputCls, toast } from '../components/ui';
+import { IconoDescargar } from '../components/iconos';
 
 /** Margen por debajo de este % se marca como bajo */
 const MARGEN_BAJO = 15;
@@ -148,7 +149,7 @@ function MargenEtiqueta({
     );
   if (margen < MARGEN_BAJO)
     return (
-      <span className="rounded-full bg-amber-100 px-2 py-0.5 text-sm font-bold text-amber-800">
+      <span className="rounded-full bg-amber-100 px-2 py-0.5 text-sm font-bold text-amber-900">
         ! {pct(margen)}
       </span>
     );
@@ -156,30 +157,6 @@ function MargenEtiqueta({
     <span className="rounded-full bg-marca-50 px-2 py-0.5 text-sm font-bold text-marca-800">
       {pct(margen)}
     </span>
-  );
-}
-
-function Tarjeta({
-  t,
-  v,
-  sub,
-  tono,
-}: {
-  t: string;
-  v: string;
-  sub?: string;
-  tono?: "perdida";
-}) {
-  return (
-    <div className="rounded-xl bg-white p-4 shadow">
-      <div className="text-slate-500">{t}</div>
-      <div
-        className={`text-3xl font-bold ${tono === "perdida" ? "text-red-700" : ""}`}
-      >
-        {v}
-      </div>
-      {sub && <div className="mt-1 text-sm text-slate-500">{sub}</div>}
-    </div>
   );
 }
 
@@ -392,18 +369,9 @@ export default function Margenes() {
   return (
     <div className="space-y-4">
       {/* Periodo y sucursal: consultan al servidor */}
-      <div className="flex flex-wrap items-end gap-3">
-        <div className="flex-1">
-          <h1 className="text-2xl font-bold">
-            Margen de ganancia por producto
-          </h1>
-          <div className="text-sm text-slate-500">
-            Precio de venta, costo y ganancia de cada producto vendido en el
-            periodo
-          </div>
-        </div>
+      <EncabezadoPagina titulo="Margen de ganancia" ayuda="Precio de venta, costo y ganancia de cada producto vendido en el periodo">
         <Campo etiqueta="Ver">
-          <div className="flex h-12 overflow-hidden rounded-lg border-2 border-slate-300">
+          <div className="flex h-12 overflow-hidden rounded-lg border border-slate-300">
             {(
               [
                 ["mes", "Por mes"],
@@ -412,7 +380,7 @@ export default function Margenes() {
             ).map(([k, t]) => (
               <button
                 key={k}
-                className={`px-4 ${modo === k ? "bg-marca-600 font-bold text-white" : "bg-white hover:bg-slate-50"}`}
+                className={`flex-1 whitespace-nowrap px-4 ${modo === k ? "bg-marca-50 font-semibold text-marca-800" : "bg-white hover:bg-slate-50"}`}
                 onClick={() => cambiarModo(k)}
               >
                 {t}
@@ -453,14 +421,14 @@ export default function Margenes() {
         <Boton variante="primario" onClick={() => cargar()} disabled={cargando}>
           {cargando ? "Consultando…" : "Consultar"}
         </Boton>
-      </div>
+      </EncabezadoPagina>
       <div className="flex flex-wrap gap-2">
         {atajos(modo).map((a) => {
           const activo = a.desde === desde && a.hasta === hasta;
           return (
             <button
               key={a.t}
-              className={`rounded-full border-2 px-4 py-1.5 ${activo ? "border-marca-600 bg-marca-600 text-white" : "border-slate-300 bg-white hover:border-marca-500"}`}
+              className={`min-h-10 rounded-lg border px-4 ${activo ? "border-marca-600 bg-marca-50 font-semibold text-marca-800" : "border-slate-300 bg-white hover:bg-slate-50"}`}
               onClick={() => {
                 setDesde(a.desde);
                 setHasta(a.hasta);
@@ -475,8 +443,8 @@ export default function Margenes() {
 
       {r && (
         <>
-          <div className="grid grid-cols-4 gap-3">
-            <Tarjeta
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            <Indicador
               t="Venta"
               v={dinero(tot.venta)}
               sub={
@@ -485,13 +453,13 @@ export default function Margenes() {
                   : `${productos.length} productos vendidos`
               }
             />
-            <Tarjeta t="Costo de lo vendido" v={dinero(tot.costo)} />
-            <Tarjeta
+            <Indicador t="Costo de lo vendido" v={dinero(tot.costo)} />
+            <Indicador
               t="Ganancia"
               v={dinero(tot.ganancia)}
               tono={tot.ganancia < 0 ? "perdida" : undefined}
             />
-            <Tarjeta
+            <Indicador
               t="Margen sobre la venta"
               v={pct(tot.margen)}
               sub={`Recargo sobre el costo: ${pct(tot.recargo)}`}
@@ -500,7 +468,7 @@ export default function Margenes() {
 
           {tot.ventaSinCosto > 0 && (
             <div className="rounded-xl bg-amber-50 p-3 text-amber-900">
-              <b>! {dinero(tot.ventaSinCosto)}</b> (
+              <b>{dinero(tot.ventaSinCosto)}</b> (
               {pct(tot.venta ? (tot.ventaSinCosto / tot.venta) * 100 : 0)} de la
               venta) son de productos <b>sin costo registrado</b>. Esa venta no
               se cuenta en la ganancia ni en el margen.{" "}
@@ -514,10 +482,10 @@ export default function Margenes() {
           )}
 
           {porMes.length > 1 && (
-            <div className="rounded-xl bg-white p-4 shadow">
+            <div className="rounded-xl border bg-white p-4">
               <h2 className="mb-2 text-lg font-bold">Ganancia por {unidad}</h2>
-              <div className="max-h-96 overflow-y-auto">
-                <table className="w-full">
+              <div className="max-h-96 overflow-auto">
+                <table className="w-full whitespace-nowrap [&_td+td]:pl-4 [&_th+th]:pl-4">
                   <thead className="sticky top-0 bg-white text-sm text-slate-500">
                     <tr>
                       <th className="py-1 text-left">{Unidad}</th>
@@ -525,7 +493,7 @@ export default function Margenes() {
                       <th className="text-right">Costo</th>
                       <th className="text-right">Ganancia</th>
                       <th className="text-right">Margen</th>
-                      <th className="w-1/3 pl-4" />
+                      <th className="w-1/3 max-sm:hidden" />
                     </tr>
                   </thead>
                   <tbody>
@@ -544,7 +512,7 @@ export default function Margenes() {
                           {dinero(m.ganancia)}
                         </td>
                         <td className="text-right">{pct(m.margen)}</td>
-                        <td className="pl-4">
+                        <td className="max-sm:hidden">
                           <div className="h-3 rounded-r bg-slate-100">
                             <div
                               className={`h-3 rounded-r ${m.ganancia < 0 ? "bg-red-500" : "bg-marca-500"}`}
@@ -563,10 +531,10 @@ export default function Margenes() {
           )}
 
           {/* Filtros sobre la tabla */}
-          <div className="flex flex-wrap items-end gap-3 rounded-xl bg-white p-4 shadow">
+          <div className="flex flex-wrap items-end gap-3 rounded-xl border bg-white p-4">
             <Campo etiqueta="Buscar producto o SKU">
               <input
-                className={`${inputCls} w-72`}
+                className={`${inputCls} w-full sm:w-72`}
                 placeholder="Ej. arroz"
                 value={buscar}
                 onChange={(e) => setBuscar(e.target.value)}
@@ -590,14 +558,14 @@ export default function Margenes() {
               {(
                 [
                   ["todos", "Todos", conteo.todos],
-                  ["perdida", "▼ Con pérdida", conteo.perdida],
-                  ["bajo", `! Margen bajo (< ${MARGEN_BAJO} %)`, conteo.bajo],
-                  ["sinCosto", "? Sin costo", conteo.sinCosto],
+                  ["perdida", "Con pérdida", conteo.perdida],
+                  ["bajo", `Margen bajo (< ${MARGEN_BAJO} %)`, conteo.bajo],
+                  ["sinCosto", "Sin costo", conteo.sinCosto],
                 ] as [Estado, string, number][]
               ).map(([k, t, n]) => (
                 <button
                   key={k}
-                  className={`h-12 rounded-lg border-2 px-3 ${estado === k ? "border-marca-600 bg-marca-600 text-white" : "border-slate-300 bg-white hover:border-marca-500"}`}
+                  className={`h-12 rounded-lg border px-3 ${estado === k ? "border-marca-600 bg-marca-50 font-semibold text-marca-800" : "border-slate-300 bg-white hover:bg-slate-50"}`}
                   onClick={() => setEstado(k)}
                 >
                   {t} <span className="opacity-75">({n})</span>
@@ -617,15 +585,15 @@ export default function Margenes() {
               </Boton>
             )}
             <Boton
-              variante="primario"
+              icono={IconoDescargar}
               onClick={descargarExcel}
               disabled={!visibles.length || descargando}
             >
-              {descargando ? "Generando Excel…" : "⬇ Descargar Excel"}
+              {descargando ? "Generando Excel…" : "Descargar Excel"}
             </Boton>
           </div>
 
-          <div className="overflow-x-auto rounded-xl bg-white shadow">
+          <div className="overflow-x-auto rounded-xl border bg-white">
             <div className="px-4 pt-3 text-sm text-slate-500">
               Mostrando {visibles.length} de {productos.length} productos ·
               Toque una fila para ver el detalle por {unidad} · Toque un título
@@ -664,7 +632,7 @@ export default function Margenes() {
                           <div className="text-xs text-slate-500">
                             {p.sku} · {p.categoria}
                             {p.ventaSinCosto > 0 && !sinCostoTotal && (
-                              <span className="ml-1 text-amber-800">
+                              <span className="ml-1 text-amber-900">
                                 · ! parte sin costo
                               </span>
                             )}
@@ -678,7 +646,7 @@ export default function Margenes() {
                         </td>
                         <td className="px-2 text-right">
                           {p.costoPromedio == null ? (
-                            <span className="text-slate-400">—</span>
+                            <span className="text-slate-500">—</span>
                           ) : (
                             dinero(p.costoPromedio)
                           )}
@@ -796,7 +764,7 @@ export default function Margenes() {
                 })}
                 {!visibles.length && (
                   <tr>
-                    <td colSpan={9} className="py-6 text-center text-slate-400">
+                    <td colSpan={9} className="py-6 text-center text-slate-500">
                       {productos.length
                         ? "Ningún producto coincide con los filtros"
                         : "No hay ventas en este periodo"}

@@ -23,7 +23,7 @@ export function ModalNumero({
   return (
     <Modal titulo={titulo} onCerrar={onCerrar} ancho="max-w-md">
       {descripcion && <p className="mb-3 text-slate-600">{descripcion}</p>}
-      <div className="mb-4 rounded-xl border-2 border-slate-300 p-3 text-right text-4xl font-bold">
+      <div className="mb-4 rounded-xl border border-slate-300 p-3 text-right text-4xl font-bold">
         {v || '0'} {sufijo}
       </div>
       <NumPad valor={v} onChange={setV} decimales={decimales} onEnter={() => v && Number(v) >= 0 && onAceptar(v)} />

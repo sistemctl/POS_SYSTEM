@@ -4,7 +4,8 @@ import { ApiError, get, post } from '../lib/api';
 import { dinero } from '../lib/config';
 import { useParametros } from '../store/parametros';
 import { usePermiso } from '../store/sesion';
-import { Boton, Campo, inputCls, Modal, NumPad, toast } from '../components/ui';
+import { Boton, Campo, EncabezadoPagina, inputCls, Modal, NumPad, toast } from '../components/ui';
+import { IconoBasura, IconoCamara, IconoMas } from '../components/iconos';
 import { useModoServidor } from './AdminLayout';
 import { Camara, pitido } from './AltaRapida';
 
@@ -247,23 +248,22 @@ export default function RecibirMercancia() {
   }
 
   return (
-    <div className="mx-auto max-w-5xl space-y-4 pb-40">
-      <div className="flex flex-wrap items-center gap-3">
-        <h1 className="flex-1 text-2xl font-bold">Recibir mercancía</h1>
+    <div className="mx-auto max-w-5xl space-y-4 pb-56 sm:pb-40">
+      <EncabezadoPagina titulo="Recibir mercancía">
         {b.lineas.length > 0 && (
-          <Boton variante="peligro" className="h-12 min-h-0" onClick={descartar}>
+          <Boton className="!text-red-700" onClick={descartar}>
             Descartar
           </Boton>
         )}
-      </div>
+      </EncabezadoPagina>
 
       {/* Paso 1: escanear */}
-      <div className="rounded-2xl bg-white p-4 shadow">
+      <div className="rounded-xl border bg-white p-4">
         <div className="flex flex-wrap gap-2">
           <input
             ref={refCodigo}
             autoFocus
-            className="h-16 min-w-0 flex-1 rounded-xl border-4 border-marca-500 px-4 text-2xl focus:outline-none"
+            className="h-16 min-w-0 flex-1 max-sm:basis-full rounded-xl border border-slate-300 px-4 text-2xl focus:border-marca-600 focus:outline-none focus:ring-2 focus:ring-marca-100 max-sm:text-lg"
             placeholder="Escanee el producto o escriba su nombre"
             value={codigo}
             onChange={(e) => setCodigo(e.target.value)}
@@ -272,12 +272,12 @@ export default function RecibirMercancia() {
           <Boton variante="primario" className="h-16 w-28" disabled={!codigo || buscando} onClick={() => procesar(codigo)}>
             {buscando ? '…' : 'Agregar'}
           </Boton>
-          <Boton className="h-16" onClick={() => setCamara(!camara)}>
-            📷
+          <Boton className="h-16" aria-label="Usar la cámara" onClick={() => setCamara(!camara)}>
+            <IconoCamara className="h-6 w-6" />
           </Boton>
           {puedeCrear && (
-            <Boton className="h-16" onClick={() => abrirNuevo('')}>
-              ➕ Producto sin código
+            <Boton className="h-16" icono={IconoMas} onClick={() => abrirNuevo('')}>
+              Producto sin código
             </Boton>
           )}
         </div>
@@ -317,12 +317,12 @@ export default function RecibirMercancia() {
 
       {/* Paso 2: revisar cantidades */}
       {b.lineas.length === 0 ? (
-        <div className="rounded-2xl border-2 border-dashed border-slate-300 p-10 text-center text-xl text-slate-400">Todavía no hay productos. Empiece escaneando.</div>
+        <div className="rounded-2xl border border-dashed border-slate-300 p-10 text-center text-lg text-slate-500">Todavía no hay productos. Empiece escaneando.</div>
       ) : (
-        <div className="divide-y rounded-2xl bg-white shadow">
+        <div className="divide-y rounded-xl border bg-white">
           {b.lineas.map((l, i) => (
             <div key={l.productoId} className={`flex flex-wrap items-center gap-3 px-4 py-3 ${!(Number(l.cantidad) > 0) ? 'bg-amber-50' : ''}`}>
-              <div className="min-w-0 flex-1">
+              <div className="min-w-0 flex-1 max-sm:basis-full">
                 <div className="truncate text-lg font-medium">{l.nombre}</div>
                 <div className="text-sm text-slate-500">
                   Había {cant(l.stock)} · quedarán <b>{cant(Number(l.stock) + Number(l.cantidad || 0))}</b>
@@ -330,27 +330,27 @@ export default function RecibirMercancia() {
               </div>
               <div className="flex items-center gap-1">
                 {!l.pesable && (
-                  <button type="button" className="btn-touch h-14 w-14 bg-slate-200 text-2xl" onClick={() => sumar(i, -1)}>
+                  <button type="button" className="btn-touch h-14 w-14 border border-slate-300 bg-white text-2xl" onClick={() => sumar(i, -1)}>
                     −
                   </button>
                 )}
-                <button type="button" className="btn-touch h-14 min-w-[6rem] border-2 border-slate-300 bg-white px-3 text-2xl font-bold" onClick={() => setEditar({ i, campo: 'cantidad', valor: l.cantidad })}>
+                <button type="button" className="btn-touch h-14 min-w-[6rem] border border-slate-300 bg-white px-3 text-2xl font-bold" onClick={() => setEditar({ i, campo: 'cantidad', valor: l.cantidad })}>
                   {l.cantidad ? cant(l.cantidad) : '?'}
                   {l.pesable && <span className="ml-1 text-sm font-normal">kg</span>}
                 </button>
                 {!l.pesable && (
-                  <button type="button" className="btn-touch h-14 w-14 bg-slate-200 text-2xl" onClick={() => sumar(i, 1)}>
+                  <button type="button" className="btn-touch h-14 w-14 border border-slate-300 bg-white text-2xl" onClick={() => sumar(i, 1)}>
                     +
                   </button>
                 )}
               </div>
-              <button type="button" className="btn-touch h-14 w-32 border-2 border-slate-200 bg-white text-right text-base" onClick={() => setEditar({ i, campo: 'costo', valor: l.costo })}>
+              <button type="button" className="btn-touch h-14 w-32 border border-slate-300 bg-white px-2 text-right text-base" onClick={() => setEditar({ i, campo: 'costo', valor: l.costo })}>
                 <span className="block text-xs text-slate-500">costo c/u</span>
                 {l.costo ? dinero(l.costo) : '—'}
               </button>
-              <div className="w-28 text-right font-semibold">{l.costo ? dinero(Number(l.cantidad || 0) * Number(l.costo)) : ''}</div>
-              <button type="button" className="btn-touch h-14 w-12 text-2xl text-red-600" aria-label="Quitar" onClick={() => quitar(i)}>
-                ✕
+              <div className="ml-auto text-right font-semibold sm:w-28">{l.costo ? dinero(Number(l.cantidad || 0) * Number(l.costo)) : ''}</div>
+              <button type="button" className="btn-touch flex h-14 w-12 items-center justify-center text-red-600 hover:bg-red-50" aria-label="Quitar" onClick={() => quitar(i)}>
+                <IconoBasura className="h-5 w-5" />
               </button>
             </div>
           ))}
@@ -359,10 +359,10 @@ export default function RecibirMercancia() {
 
       {/* Paso 3: guardar */}
       {b.lineas.length > 0 && (
-        <div className="fixed bottom-0 left-64 right-0 z-30 border-t bg-white p-4 shadow-2xl">
-          <div className="mx-auto flex max-w-5xl flex-wrap items-end gap-3">
+        <div className="fixed bottom-0 left-0 right-0 z-20 border-t bg-white p-3 lg:left-64 lg:p-4">
+          <div className="mx-auto flex max-w-5xl flex-wrap items-end gap-3 max-sm:[&>label]:flex-1">
             <Campo etiqueta="Proveedor (opcional)">
-              <input className={`${inputCls} w-56`} list="proveedores" value={b.proveedor} onChange={(e) => setB({ ...b, proveedor: e.target.value })} />
+              <input className={`${inputCls} w-full sm:w-56`} list="proveedores" value={b.proveedor} onChange={(e) => setB({ ...b, proveedor: e.target.value })} />
               <datalist id="proveedores">
                 {proveedores.map((x) => (
                   <option key={x} value={x} />
@@ -370,7 +370,7 @@ export default function RecibirMercancia() {
               </datalist>
             </Campo>
             <Campo etiqueta="N.º factura (opcional)">
-              <input className={`${inputCls} w-40`} value={b.factura} onChange={(e) => setB({ ...b, factura: e.target.value })} />
+              <input className={`${inputCls} w-full sm:w-40`} value={b.factura} onChange={(e) => setB({ ...b, factura: e.target.value })} />
             </Campo>
             <div className="flex-1 text-right">
               <div className="text-sm text-slate-500">
@@ -378,8 +378,8 @@ export default function RecibirMercancia() {
               </div>
               {total > 0 && <div className="text-2xl font-bold">{dinero(total)}</div>}
             </div>
-            <Boton variante="primario" className="h-16 w-64 text-xl" disabled={guardando} onClick={guardar}>
-              {guardando ? 'Guardando…' : '✔ Guardar recepción'}
+            <Boton variante="primario" className="h-14 text-lg max-sm:w-full sm:h-16 sm:w-64 sm:text-xl" disabled={guardando} onClick={guardar}>
+              {guardando ? 'Guardando…' : 'Guardar recepción'}
             </Boton>
           </div>
         </div>
@@ -422,7 +422,7 @@ export default function RecibirMercancia() {
         <Modal titulo="Producto nuevo" onCerrar={() => (setNuevo(null), foco())} ancho="max-w-xl">
           <div className="space-y-3">
             {nuevo.codigo ? (
-              <div className="rounded-lg bg-marca-50 p-3 text-marca-800">
+              <div className="rounded-xl bg-marca-50 p-3 text-marca-800">
                 El código <b className="font-mono">{nuevo.codigo}</b> no está registrado. Complete estos datos y se crea al instante.
               </div>
             ) : (
@@ -433,7 +433,7 @@ export default function RecibirMercancia() {
             <Campo etiqueta="Nombre del producto">
               <input className={`${inputCls} w-full`} autoFocus value={nuevo.nombre} onChange={(e) => setNuevo({ ...nuevo, nombre: e.target.value })} />
             </Campo>
-            <div className="grid grid-cols-3 gap-3">
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
               <Campo etiqueta={`Precio de venta${nuevo.pesable ? ' (kg)' : ''}`}>
                 <input className={`${inputCls} w-full text-xl font-bold`} inputMode="decimal" value={nuevo.precio} onChange={(e) => setNuevo({ ...nuevo, precio: num(e.target.value) })} />
               </Campo>
@@ -453,7 +453,7 @@ export default function RecibirMercancia() {
                 Más datos (categoría, impuesto)
               </button>
             ) : (
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <Campo etiqueta="Categoría">
                   <select className={`${inputCls} w-full`} value={nuevo.categoriaId} onChange={(e) => setNuevo({ ...nuevo, categoriaId: e.target.value })}>
                     <option value="">(Sin categoría)</option>
@@ -475,7 +475,7 @@ export default function RecibirMercancia() {
                 </Campo>
               </div>
             )}
-            <div className="grid grid-cols-2 gap-2 pt-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-2">
               <Boton className="h-14" onClick={() => (setNuevo(null), foco())}>
                 Cancelar
               </Boton>

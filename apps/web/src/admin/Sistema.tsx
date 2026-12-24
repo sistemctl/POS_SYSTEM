@@ -14,7 +14,8 @@ import { ticketCuerpoHtml } from '../lib/hardware';
 import { useParametros } from '../store/parametros';
 import { usePermiso, useSesion } from '../store/sesion';
 import { guardarConfig, leerConfig } from '../lib/config';
-import { Boton, Campo, inputCls, Modal, toast } from '../components/ui';
+import { Boton, Campo, elegidoCls, EncabezadoPagina, inputCls, Modal, Tarjeta, toast } from '../components/ui';
+import { IconoBajar, IconoSubir } from '../components/iconos';
 import { useModoServidor } from './AdminLayout';
 
 const PESTANAS = ['Regional e impuestos', 'Marca', 'Ticket', 'Caja', 'Pantalla de caja'] as const;
@@ -72,7 +73,7 @@ function ticketEjemplo(p: Parametros): TicketData {
 export function VistaPreviaTicket({ p }: { p: Parametros }) {
   const html = useMemo(() => ticketCuerpoHtml(ticketEjemplo(p), p.ticket.ancho), [p]);
   return (
-    <div className="flex justify-center rounded-xl bg-slate-300 p-4">
+    <div className="flex justify-center overflow-x-auto rounded-xl bg-slate-200 p-4">
       <div className="shadow-lg" dangerouslySetInnerHTML={{ __html: html }} />
     </div>
   );
@@ -179,21 +180,20 @@ export default function Sistema() {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center gap-3">
-        <h1 className="flex-1 text-2xl font-bold">Configuración del sistema</h1>
+      <EncabezadoPagina titulo="Configuración del sistema">
         {puedeEditar && (
           <>
             <Boton disabled={!cambios || guardando} onClick={() => setP(JSON.parse(original))}>
               Descartar
             </Boton>
-            <Boton variante="primario" className="w-48" disabled={!cambios || guardando} onClick={guardar}>
+            <Boton variante="primario" className="min-w-36 sm:w-48" disabled={!cambios || guardando} onClick={guardar}>
               {guardando ? 'Guardando…' : 'Guardar cambios'}
             </Boton>
           </>
         )}
-      </div>
+      </EncabezadoPagina>
       {!puedeEditar && (
-        <div className="rounded-xl bg-amber-50 p-3 text-amber-800">
+        <div className="rounded-xl bg-amber-50 p-3 text-amber-900">
           {modo === 'store' ? (
             <div className="flex flex-wrap items-center gap-3">
               <span className="flex-1">
@@ -210,13 +210,13 @@ export default function Sistema() {
 
       <div className="flex flex-wrap gap-2">
         {PESTANAS.map((t) => (
-          <Boton key={t} variante={pestana === t ? 'primario' : 'secundario'} onClick={() => setPestana(t)}>
+          <Boton key={t} aria-pressed={pestana === t} className={pestana === t ? elegidoCls : ''} onClick={() => setPestana(t)}>
             {t}
           </Boton>
         ))}
       </div>
 
-      <fieldset disabled={!puedeEditar} className="rounded-xl bg-white p-5 shadow">
+      <fieldset disabled={!puedeEditar} className="rounded-xl border bg-white p-5">
         {pestana === 'Regional e impuestos' && <Regional p={p} setP={setP} set={set} />}
         {pestana === 'Marca' && <Marca p={p} set={set} />}
         {pestana === 'Ticket' && <Ticket p={p} set={set} />}
@@ -237,7 +237,7 @@ function Regional({ p, setP, set }: { p: Parametros; setP: (p: Parametros) => vo
         <div className="mb-2 font-semibold">Elegir país (rellena moneda, impuestos y billetes; luego puede ajustar cada valor)</div>
         <div className="flex flex-wrap gap-2">
           {Object.entries(PRESETS_PAIS).map(([codigo, x]) => (
-            <Boton key={codigo} variante={r.monedaCodigo === x.monedaCodigo && r.pais === x.pais ? 'primario' : 'secundario'} onClick={() => setP(aplicarPreset(p, codigo))}>
+            <Boton key={codigo} className={r.monedaCodigo === x.monedaCodigo && r.pais === x.pais ? elegidoCls : ''} onClick={() => setP(aplicarPreset(p, codigo))}>
               {x.pais} ({x.monedaCodigo})
             </Boton>
           ))}
@@ -284,7 +284,7 @@ function Regional({ p, setP, set }: { p: Parametros; setP: (p: Parametros) => vo
         Ejemplo: <b>{formatearDinero(1234567.5, r)}</b>
       </div>
       {r.decimales === 0 && (
-        <div className="rounded-lg bg-amber-50 p-3 text-amber-800">
+        <div className="rounded-xl bg-amber-50 p-3 text-amber-900">
           Sin decimales: los totales se redondean a pesos enteros. Revise que los precios de los productos no tengan centavos.
         </div>
       )}
@@ -297,7 +297,8 @@ function Regional({ p, setP, set }: { p: Parametros; setP: (p: Parametros) => vo
           Al guardar, los productos se ajustan solos: si cambia una tasa, se aplica a todos sus productos; si elimina un impuesto, sus productos pasan al
           impuesto por defecto. Para no cobrar {r.nombreImpuesto || 'impuesto'}, deje un solo impuesto con tasa 0.
         </div>
-        <table className="w-full text-left">
+        <div className="overflow-x-auto">
+        <table className="w-full min-w-[640px] text-left">
           <thead className="text-sm text-slate-500">
             <tr>
               <th className="p-1">Código</th>
@@ -325,7 +326,7 @@ function Regional({ p, setP, set }: { p: Parametros; setP: (p: Parametros) => vo
                     <input type="radio" className="h-7 w-7" checked={r.impuestoPorDefecto === imp.codigo} onChange={() => set('regional', { impuestoPorDefecto: imp.codigo })} />
                   </td>
                   <td className="p-1">
-                    <Boton variante="peligro" className="h-12 min-h-0" disabled={r.impuestos.length <= 1} onClick={() => {
+                    <Boton className="!text-red-700" disabled={r.impuestos.length <= 1} onClick={() => {
                         const resto = r.impuestos.filter((_, j) => j !== i);
                         // Si se elimina el impuesto por defecto, pasa a ser el primero que queda (si no, el guardado falla)
                         const porDefecto = resto.some((x) => x.codigo === r.impuestoPorDefecto) ? r.impuestoPorDefecto : resto[0].codigo;
@@ -339,6 +340,7 @@ function Regional({ p, setP, set }: { p: Parametros; setP: (p: Parametros) => vo
             })}
           </tbody>
         </table>
+        </div>
         <Boton className="mt-2" onClick={() => set('regional', { impuestos: [...r.impuestos, { codigo: `IMP${r.impuestos.length + 1}`, nombre: 'Nuevo', tasa: 0 }] })}>
           + Agregar impuesto
         </Boton>
@@ -359,16 +361,16 @@ function CobraImpuesto({ p, set }: { p: Parametros; set: Setter }) {
       ? set('regional', { impuestos: preset.impuestos.map((i) => ({ ...i })), impuestoPorDefecto: preset.impuestoPorDefecto })
       : set('regional', { impuestos: [{ codigo: 'IVA', nombre, tasa: 19 }, ...r.impuestos.filter((i) => i.codigo !== 'IVA')], impuestoPorDefecto: 'IVA' });
   return (
-    <div className="rounded-xl border-2 border-slate-200 p-4">
+    <div className="rounded-xl border p-4">
       <div className="text-lg font-semibold">¿Su negocio cobra {nombre}?</div>
       <div className="mb-3 text-sm text-slate-500">
         Si elige <b>No</b>, todos los productos quedan sin {nombre} y el ticket no muestra la línea de {nombre}. Los precios de venta no cambian. Toque «Guardar cambios» para aplicarlo.
       </div>
       <div className="flex gap-3">
-        <Boton variante={cobra ? 'primario' : 'secundario'} className="w-56 text-lg" onClick={() => !cobra && siCobrar()}>
+        <Boton className={`flex-1 text-lg sm:max-w-56 ${cobra ? elegidoCls : ''}`} onClick={() => !cobra && siCobrar()}>
           Sí, cobro {nombre}
         </Boton>
-        <Boton variante={!cobra ? 'primario' : 'secundario'} className="w-56 text-lg" onClick={() => cobra && noCobrar()}>
+        <Boton className={`flex-1 text-lg sm:max-w-56 ${!cobra ? elegidoCls : ''}`} onClick={() => cobra && noCobrar()}>
           No cobro {nombre}
         </Boton>
       </div>
@@ -385,7 +387,7 @@ function Marca({ p, set }: { p: Parametros; set: Setter }) {
         <Campo etiqueta="Nombre comercial (aparece en el ticket y en la caja)">
           <input className={inputCls} value={m.nombreComercial} onChange={(e) => set('marca', { nombreComercial: e.target.value })} />
         </Campo>
-        <div className="grid grid-cols-2 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <Campo etiqueta="Color principal">
             <input type="color" className="h-14 w-full" value={m.colorPrimario} onChange={(e) => set('marca', { colorPrimario: e.target.value })} />
           </Campo>
@@ -428,15 +430,15 @@ function Marca({ p, set }: { p: Parametros; set: Setter }) {
             {m.logoId && <img src={urlMedia(m.logoId)!} className="h-10 rounded bg-white object-contain p-0.5" />}
             <b className="text-lg">Caja 1</b> · Carlos
           </div>
-          <div className="grid grid-cols-3 gap-2 bg-slate-100 p-3">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-2 bg-slate-100 p-3">
             {['Arroz', 'Leche', 'Pan'].map((x) => (
-              <div key={x} className="rounded-lg border-b-4 bg-white p-3 text-center" style={{ borderColor: m.colorPrimario }}>
+              <div key={x} className="rounded-lg border bg-white p-3 text-center">
                 {x}
               </div>
             ))}
           </div>
           <div className="p-3">
-            <div className="rounded-xl p-4 text-center text-2xl font-bold text-white" style={{ background: m.colorPrimario, boxShadow: `0 0 0 4px ${m.colorAcento}` }}>
+            <div className="rounded-xl p-4 text-center text-2xl font-bold text-white" style={{ background: m.colorPrimario }}>
               COBRAR
             </div>
           </div>
@@ -453,18 +455,18 @@ function Ticket({ p, set }: { p: Parametros; set: Setter }) {
       <div className="space-y-4">
         <Campo etiqueta="Líneas adicionales del encabezado (una por línea, máx. 6). Ej.: régimen, resolución, horario">
           <textarea
-            className="h-28 rounded-lg border-2 border-slate-300 p-2 text-lg"
+            className="h-28 rounded-lg border border-slate-300 p-2 text-lg"
             value={t.encabezado.join('\n')}
             onChange={(e) => set('ticket', { encabezado: e.target.value.split('\n').slice(0, 6) })}
           />
         </Campo>
         <Campo etiqueta="Mensaje al pie (cada sucursal puede tener el suyo en Sucursales)">
-          <textarea className="h-20 rounded-lg border-2 border-slate-300 p-2 text-lg" value={t.pie} onChange={(e) => set('ticket', { pie: e.target.value })} />
+          <textarea className="h-20 rounded-lg border border-slate-300 p-2 text-lg" value={t.pie} onChange={(e) => set('ticket', { pie: e.target.value })} />
         </Campo>
         <Campo etiqueta="Código QR al final (página web, encuesta, WhatsApp… vacío = sin QR)">
           <input className={inputCls} value={t.qr} placeholder="https://…" onChange={(e) => set('ticket', { qr: e.target.value })} />
         </Campo>
-        <div className="grid grid-cols-2 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <Campo etiqueta="Ancho de papel para la vista previa">
             <select className={inputCls} value={t.ancho} onChange={(e) => set('ticket', { ancho: Number(e.target.value) as 58 | 80 })}>
               <option value={80}>80 mm</option>
@@ -554,7 +556,7 @@ function Caja({ p, set }: { p: Parametros; set: Setter }) {
           Permitir vender productos sin stock registrado
         </label>
         {!c.venderSinStock && (
-          <div className="rounded-lg bg-amber-50 p-3 text-amber-800">
+          <div className="rounded-xl bg-amber-50 p-3 text-amber-900">
             La caja rechazará ventas de productos sin existencias. Cargue primero el inventario inicial (Recibir mercancía, o Inventario → Contar y corregir).
           </div>
         )}
@@ -624,7 +626,7 @@ function PantallaCaja({ editable }: { editable: boolean }) {
     <div className="grid gap-6 lg:grid-cols-2">
       <div className="space-y-4">
         <div className="font-semibold">Aspecto de la grilla de productos (se guarda al cambiar)</div>
-        <div className="grid grid-cols-2 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <Campo etiqueta="Columnas">
             <select className={inputCls} value={p.caja.columnasGrilla} onChange={(e) => guardarAspecto({ columnasGrilla: Number(e.target.value) })}>
               {[3, 4, 5, 6, 7, 8].map((n) => (
@@ -654,14 +656,14 @@ function PantallaCaja({ editable }: { editable: boolean }) {
               onChange={(e) => setCategorias(categorias.map((x) => (x.id === c.id ? { ...x, color: e.target.value } : x)))}
               onBlur={(e) => put(`/catalogo/categorias/${c.id}`, { nombre: c.nombre, color: e.target.value, orden: c.orden }).catch((err) => toast.error(err.message))}
             />
-            <span className="flex-1 rounded-lg px-3 py-2 text-lg text-white" style={{ background: c.color ?? '#475569' }}>
+            <span className="min-w-0 flex-1 truncate px-1 text-lg">
               {c.nombre}
             </span>
-            <Boton className="h-12 min-h-0 w-14" disabled={!editable || i === 0} onClick={() => mover(i, -1)}>
-              ▲
+            <Boton className="h-12 min-h-0 w-14" aria-label={`Subir ${c.nombre}`} disabled={!editable || i === 0} onClick={() => mover(i, -1)}>
+              <IconoSubir className="h-5 w-5" />
             </Boton>
-            <Boton className="h-12 min-h-0 w-14" disabled={!editable || i === categorias.length - 1} onClick={() => mover(i, 1)}>
-              ▼
+            <Boton className="h-12 min-h-0 w-14" aria-label={`Bajar ${c.nombre}`} disabled={!editable || i === categorias.length - 1} onClick={() => mover(i, 1)}>
+              <IconoBajar className="h-5 w-5" />
             </Boton>
           </div>
         ))}
@@ -712,9 +714,9 @@ export function AsistenteInicial({ onTerminar }: { onTerminar: () => void }) {
       {paso === 1 && (
         <div className="space-y-4">
           <div className="text-lg">¿En qué país opera el negocio? Define moneda, decimales e impuestos.</div>
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             {Object.entries(PRESETS_PAIS).map(([codigo, x]) => (
-              <Boton key={codigo} className="h-20 text-xl" variante={p.regional.pais === x.pais ? 'primario' : 'secundario'} onClick={() => setP(aplicarPreset(p, codigo))}>
+              <Boton key={codigo} className={`h-20 text-xl ${p.regional.pais === x.pais ? elegidoCls : ''}`} onClick={() => setP(aplicarPreset(p, codigo))}>
                 {x.pais}
                 <span className="text-sm font-normal">
                   {x.monedaSimbolo} {x.monedaCodigo} · {x.nombreImpuesto} {x.impuestos[0].tasa}%
@@ -729,7 +731,7 @@ export function AsistenteInicial({ onTerminar }: { onTerminar: () => void }) {
           <Campo etiqueta="Nombre del negocio">
             <input className={inputCls} value={p.marca.nombreComercial} onChange={(e) => setP({ ...p, marca: { ...p.marca, nombreComercial: e.target.value } })} />
           </Campo>
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <Campo etiqueta="Color principal">
               <input type="color" className="h-14 w-full" value={p.marca.colorPrimario} onChange={(e) => setP({ ...p, marca: { ...p.marca, colorPrimario: e.target.value } })} />
             </Campo>

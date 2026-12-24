@@ -4,7 +4,8 @@ import { del, get, post, put } from '../lib/api';
 import { dinero } from '../lib/config';
 import { usePermiso } from '../store/sesion';
 import { useNavigate } from 'react-router-dom';
-import { Boton, Campo, inputCls, Modal, NumPad, toast } from '../components/ui';
+import { Boton, Campo, EncabezadoPagina, Etiqueta, inputCls, Modal, NumPad, Tabla, toast } from '../components/ui';
+import { IconoCamion, IconoCerrar, IconoHoja, IconoMas, IconoMenos, IconoNumeral } from '../components/iconos';
 import { useModoServidor } from './AdminLayout';
 import { imprimirReporteCierre, type ResumenTurno } from '../lib/reporteCierre';
 import { nombreMetodo } from '../pos/metodos';
@@ -21,10 +22,10 @@ function SelectorProductos({ valor, onChange }: { valor: string[]; onChange: (v:
     <div>
       <div className="mb-2 flex flex-wrap gap-2">
         {valor.map((id) => (
-          <span key={id} className="flex items-center gap-1 rounded-full bg-marca-100 px-3 py-1">
+          <span key={id} className="flex items-center gap-1 rounded-md bg-slate-100 py-1 pl-3 pr-1">
             {nombres[id] ?? '…'}
-            <button className="text-red-600" onClick={() => onChange(valor.filter((x) => x !== id))}>
-              ✕
+            <button type="button" aria-label="Quitar" className="p-1.5 text-slate-500 hover:text-red-700" onClick={() => onChange(valor.filter((x) => x !== id))}>
+              <IconoCerrar className="h-4 w-4" />
             </button>
           </span>
         ))}
@@ -91,19 +92,18 @@ export function Promociones() {
 
   return (
     <div className="space-y-4">
-      <div className="flex">
-        <h1 className="flex-1 text-2xl font-bold">Promociones</h1>
+      <EncabezadoPagina titulo="Promociones">
         {gestionar && (
-          <Boton variante="primario" onClick={() => setEd({ nombre: '', tipo: 'NXM', productoIds: [], llevar: 2, pagar: 1, porcentaje: 10, cantidadMinima: 3, precioPromo: '', sucursalId: '', desde: '', hasta: '', activa: true })}>
-            + Nueva promoción
+          <Boton variante="primario" icono={IconoMas} onClick={() => setEd({ nombre: '', tipo: 'NXM', productoIds: [], llevar: 2, pagar: 1, porcentaje: 10, cantidadMinima: 3, precioPromo: '', sucursalId: '', desde: '', hasta: '', activa: true })}>
+            Nueva promoción
           </Boton>
         )}
-      </div>
-      <div className="grid grid-cols-2 gap-3">
+      </EncabezadoPagina>
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         {items.map((p) => (
-          <button key={p.id} onClick={() => gestionar && setEd({ ...p, desde: p.desde?.slice(0, 10) ?? '', hasta: p.hasta?.slice(0, 10) ?? '', sucursalId: p.sucursalId ?? '' })} className="rounded-xl bg-white p-4 text-left shadow">
+          <button key={p.id} onClick={() => gestionar && setEd({ ...p, desde: p.desde?.slice(0, 10) ?? '', hasta: p.hasta?.slice(0, 10) ?? '', sucursalId: p.sucursalId ?? '' })} className="rounded-xl border bg-white p-4 text-left">
             <div className="text-lg font-bold">
-              {p.nombre} {!p.activa && <span className="text-red-600">(inactiva)</span>}
+              {p.nombre} {!p.activa && <Etiqueta>Inactiva</Etiqueta>}
             </div>
             <div className="text-slate-600">{descripcion(p)}</div>
             <div className="text-sm text-slate-500">
@@ -114,7 +114,7 @@ export function Promociones() {
       </div>
       {ed && (
         <Modal titulo={ed.id ? 'Editar promoción' : 'Nueva promoción'} onCerrar={() => setEd(null)} ancho="max-w-3xl">
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <Campo etiqueta="Nombre (aparece en el ticket y la caja)">
               <input className={inputCls} value={ed.nombre} onChange={(e) => setEd({ ...ed, nombre: e.target.value })} />
             </Campo>
@@ -170,7 +170,7 @@ export function Promociones() {
             <Campo etiqueta="Hasta">
               <input className={inputCls} type="date" value={ed.hasta ?? ''} onChange={(e) => setEd({ ...ed, hasta: e.target.value })} />
             </Campo>
-            <div className="col-span-2">
+            <div className="sm:col-span-2">
               <Campo etiqueta="Productos">
                 <SelectorProductos valor={ed.productoIds} onChange={(v) => setEd({ ...ed, productoIds: v })} />
               </Campo>
@@ -182,7 +182,7 @@ export function Promociones() {
                 Eliminar
               </Boton>
             ) : <span />}
-            <Boton variante="primario" className="w-48" onClick={guardar}>
+            <Boton variante="primario" className="min-w-36 sm:w-48" onClick={guardar}>
               Guardar
             </Boton>
           </div>
@@ -303,23 +303,22 @@ export function Inventario() {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center gap-3">
-        <h1 className="flex-1 text-2xl font-bold">Inventario</h1>
-        {puedeAjustar && <Boton onClick={() => setConteoExcel(true)}>📄 Cargar conteo desde Excel</Boton>}
+      <EncabezadoPagina titulo="Inventario">
+        {puedeAjustar && <Boton icono={IconoHoja} onClick={() => setConteoExcel(true)}>Cargar conteo desde Excel</Boton>}
         {puedeComprar && (
-          <Boton variante="primario" onClick={() => nav('/admin/recibir')}>
-            📦 Recibir mercancía
+          <Boton variante="primario" icono={IconoCamion} onClick={() => nav('/admin/recibir')}>
+            Recibir mercancía
           </Boton>
         )}
-        <div className="flex overflow-hidden rounded-lg border-2 border-slate-300">
-          <button className={`btn-touch px-4 ${!bajoMinimo ? 'bg-marca-600 text-white' : 'bg-white'}`} onClick={() => setBajoMinimo(false)}>
+        <div className="flex overflow-hidden rounded-lg border border-slate-300">
+          <button className={`btn-touch flex-auto whitespace-nowrap !rounded-none px-4 ${!bajoMinimo ? 'bg-marca-50 text-marca-800' : 'bg-white'}`} onClick={() => setBajoMinimo(false)}>
             Todos
           </button>
-          <button className={`btn-touch px-4 ${bajoMinimo ? 'bg-red-600 text-white' : 'bg-white'}`} onClick={() => setBajoMinimo(true)}>
+          <button className={`btn-touch flex-auto whitespace-nowrap !rounded-none px-4 ${bajoMinimo ? 'bg-marca-50 text-marca-800' : 'bg-white'}`} onClick={() => setBajoMinimo(true)}>
             Por reponer
           </button>
         </div>
-      </div>
+      </EncabezadoPagina>
       <input
         ref={buscarRef}
         autoFocus
@@ -330,23 +329,23 @@ export function Inventario() {
         onKeyDown={(e) => e.key === 'Enter' && cargar(buscar, true)}
       />
       {modo === 'central' ? (
-        <p className="rounded-lg bg-amber-50 p-3 text-amber-800">
+        <p className="rounded-xl bg-amber-50 p-3 text-amber-900">
           Aquí ve las existencias de todas las tiendas juntas. Para recibir mercancía, contar o registrar pérdidas, abra esta pantalla en el servidor de la tienda.
         </p>
       ) : (
         <p className="text-sm text-slate-500">Toque un producto para registrar mercancía que llegó, corregir la cantidad o descontar pérdidas.</p>
       )}
 
-      <div className="overflow-hidden rounded-xl bg-white shadow">
+      <div className="overflow-hidden rounded-xl border bg-white">
         {stock.length === 0 && <p className="p-6 text-center text-slate-500">No se encontraron productos.</p>}
         {stock.map((p) => (
-          <button key={p.id} type="button" onClick={() => abrir(p)} className={`flex w-full items-center gap-4 border-t px-4 py-3 text-left first:border-t-0 active:bg-slate-100 ${p.bajoMinimo ? 'bg-red-50' : ''}`}>
-            <span className="flex-1">
+          <button key={p.id} type="button" onClick={() => abrir(p)} className={`flex w-full items-center gap-4 border-t px-4 py-3 text-left first:border-t-0 hover:bg-slate-50 active:bg-slate-100`}>
+            <span className="min-w-0 flex-1">
               <span className="block text-lg font-medium">{p.nombre}</span>
               <span className="text-sm text-slate-500">Código {p.sku} · mínimo {cant(p.stockMinimo)}</span>
             </span>
-            {p.bajoMinimo && <span className="rounded-full bg-red-600 px-3 py-1 text-sm font-bold text-white">Reponer</span>}
-            <span className={`w-36 text-right text-2xl font-bold ${Number(p.stock) < 0 || p.bajoMinimo ? 'text-red-600' : ''}`}>{cant(p.stock, p.unidad)}</span>
+            {p.bajoMinimo && <Etiqueta tono="error">Reponer</Etiqueta>}
+            <span className={`shrink-0 text-right text-xl font-bold sm:w-36 ${Number(p.stock) < 0 || p.bajoMinimo ? 'text-red-700' : ''}`}>{cant(p.stock, p.unidad)}</span>
           </button>
         ))}
       </div>
@@ -362,18 +361,18 @@ export function Inventario() {
           {!accion && !historial && (
             <div className="grid gap-3">
               {puedeComprar && (
-                <Boton variante="primario" className="h-16 text-lg" onClick={() => elegir('ENTRADA')}>
-                  ➕ Llegó mercancía
+                <Boton variante="primario" icono={IconoMas} className="h-16 text-lg" onClick={() => elegir('ENTRADA')}>
+                  Llegó mercancía
                 </Boton>
               )}
               {puedeAjustar && (
-                <Boton variante="info" className="h-16 text-lg" onClick={() => elegir('CONTEO')}>
-                  🔢 Contar y corregir
+                <Boton icono={IconoNumeral} className="h-16 text-lg" onClick={() => elegir('CONTEO')}>
+                  Contar y corregir
                 </Boton>
               )}
               {puedeAjustar && (
-                <Boton variante="alerta" className="h-16 text-lg" onClick={() => elegir('PERDIDA')}>
-                  ➖ Pérdida (vencido, dañado…)
+                <Boton icono={IconoMenos} className="h-16 text-lg" onClick={() => elegir('PERDIDA')}>
+                  Pérdida (vencido, dañado…)
                 </Boton>
               )}
               <Boton className="h-14" onClick={verHistorial}>
@@ -389,7 +388,7 @@ export function Inventario() {
               <NumPad valor={cantidad} onChange={setCantidad} decimales={producto.pesable || producto.unidad !== 'UND'} />
 
               {diferencia !== null && (
-                <div className={`rounded-lg p-3 text-center text-lg ${diferencia === 0 ? 'bg-slate-100' : diferencia > 0 ? 'bg-green-50 text-green-700' : 'bg-red-50 text-red-700'}`}>
+                <div className={`rounded-lg p-3 text-center text-lg ${diferencia === 0 ? 'bg-slate-100' : diferencia > 0 ? 'bg-marca-50 text-marca-800' : 'bg-red-50 text-red-700'}`}>
                   {diferencia === 0 ? 'Coincide con el sistema' : diferencia > 0 ? `Se sumarán ${cant(diferencia, producto.unidad)}` : `Se descontarán ${cant(-diferencia, producto.unidad)}`}
                 </div>
               )}
@@ -405,16 +404,16 @@ export function Inventario() {
                 </>
               )}
               {accion === 'PERDIDA' && (
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   {MOTIVOS_PERDIDA.map((m) => (
-                    <button key={m} type="button" onClick={() => setNota(m)} className={`btn-touch h-12 border-2 ${nota === m ? 'border-amber-500 bg-amber-50 font-bold' : 'border-slate-300 bg-white'}`}>
+                    <button key={m} type="button" onClick={() => setNota(m)} className={`btn-touch h-12 border ${nota === m ? 'border-marca-600 bg-marca-50 text-marca-800' : 'border-slate-300 bg-white'}`}>
                       {m}
                     </button>
                   ))}
                 </div>
               )}
 
-              <div className="grid grid-cols-2 gap-2 pt-2">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-2">
                 <Boton className="h-14" onClick={() => setAccion(null)}>
                   Volver
                 </Boton>
@@ -427,32 +426,27 @@ export function Inventario() {
 
           {historial && (
             <div className="space-y-3">
-              <table className="w-full text-left">
-                <thead className="text-sm text-slate-500">
-                  <tr>
-                    <th>Fecha</th>
-                    <th>Qué pasó</th>
-                    <th className="text-right">Cantidad</th>
-                    <th className="text-right">Quedaron</th>
-                    <th className="pl-3">Detalle</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {historial.map((m) => (
-                    <tr key={m.id} className="border-t">
-                      <td className="py-2 text-sm">{new Date(m.creadoEn).toLocaleString('es')}</td>
-                      <td>{TIPO_MOV[m.tipo] ?? m.tipo}</td>
-                      <td className={`text-right font-mono ${Number(m.cantidad) < 0 ? 'text-red-600' : 'text-marca-700'}`}>
+              <Tabla
+                filas={historial}
+                clave={(m) => m.id}
+                vacio="Todavía no hay movimientos."
+                columnas={[
+                  { titulo: 'Fecha', className: 'whitespace-nowrap text-sm', celda: (m) => new Date(m.creadoEn).toLocaleString('es') },
+                  { titulo: 'Qué pasó', celda: (m) => TIPO_MOV[m.tipo] ?? m.tipo },
+                  {
+                    titulo: 'Cantidad',
+                    derecha: true,
+                    celda: (m) => (
+                      <span className={Number(m.cantidad) < 0 ? 'text-red-700' : 'text-marca-800'}>
                         {Number(m.cantidad) > 0 ? '+' : ''}
                         {cant(m.cantidad)}
-                      </td>
-                      <td className="text-right font-mono font-bold">{cant(m.saldo)}</td>
-                      <td className="pl-3 text-sm text-slate-500">{m.motivo}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-              {historial.length === 0 && <p className="text-center text-slate-500">Todavía no hay movimientos.</p>}
+                      </span>
+                    ),
+                  },
+                  { titulo: 'Quedaron', derecha: true, className: 'font-bold', celda: (m) => cant(m.saldo) },
+                  { titulo: 'Detalle', className: 'text-sm text-slate-600', celda: (m) => m.motivo },
+                ]}
+              />
               <Boton className="h-14 w-full" onClick={() => setHistorial(null)}>
                 Volver
               </Boton>
@@ -494,8 +488,8 @@ export function Turnos() {
 
   return (
     <div className="space-y-4">
-      <h1 className="text-2xl font-bold">Turnos y arqueos</h1>
-      <div className="flex flex-wrap items-end gap-3 rounded-xl bg-white p-3 shadow">
+      <EncabezadoPagina titulo="Cierres de caja" />
+      <div className="flex flex-wrap items-end gap-3 rounded-xl border bg-white p-3 max-sm:[&>label]:flex-1 max-sm:[&>label]:basis-[45%]">
         <Campo etiqueta="Desde">
           <input className={inputCls} type="date" value={filtro.desde} onChange={(e) => setFiltro({ ...filtro, desde: e.target.value })} />
         </Campo>
@@ -512,62 +506,49 @@ export function Turnos() {
             ))}
           </select>
         </Campo>
-        <div className="ml-auto text-sm text-slate-600">
+        <div className="text-sm text-slate-600 sm:ml-auto">
           {turnos.length} turnos · {conDiferencia.length} con diferencia
           {conDiferencia.length > 0 && (
             <>
               {' '}
-              · neto <b className={sumaDiferencias < 0 ? 'text-red-600' : 'text-amber-600'}>{dinero(sumaDiferencias)}</b>
+              · neto <b className={sumaDiferencias < 0 ? 'text-red-700' : 'text-amber-900'}>{dinero(sumaDiferencias)}</b>
             </>
           )}
         </div>
       </div>
-      <table className="w-full rounded-xl bg-white text-left shadow">
-        <thead className="bg-slate-100 text-sm text-slate-600">
-          <tr>
-            <th className="p-3">Apertura</th>
-            <th>Cierre</th>
-            <th>Caja</th>
-            <th>Cajero</th>
-            <th>Estado</th>
-            <th className="text-right">Esperado</th>
-            <th className="text-right">Contado</th>
-            <th className="pr-3 text-right">Diferencia</th>
-          </tr>
-        </thead>
-        <tbody>
-          {turnos.map((t) => {
-            const dif = t.diferencia !== null && t.diferencia !== undefined ? Number(t.diferencia) : null;
-            return (
-              <tr
-                key={t.id}
-                className={`cursor-pointer border-t hover:bg-slate-50 ${dif ? (dif < 0 ? 'bg-red-50/60' : 'bg-amber-50/60') : ''}`}
-                onClick={() =>
-                  get<ResumenTurno>(`/turnos/${t.id}/resumen`)
-                    .then(setDetalle)
-                    .catch((e) => toast.error(e.message))
-                }
-              >
-                <td className="p-3">{fechaHora(t.abiertoEn)}</td>
-                <td>{fechaHora(t.cerradoEn)}</td>
-                <td>{t.caja ?? '—'}</td>
-                <td>{t.cajero ?? '—'}</td>
-                <td>
-                  <span className={`rounded-full px-2 py-0.5 text-sm font-semibold ${t.estado === 'ABIERTO' ? 'bg-sky-100 text-sky-800' : 'bg-slate-100 text-slate-700'}`}>
-                    {t.estado === 'ABIERTO' ? 'Abierto' : 'Cerrado'}
-                  </span>
-                </td>
-                <td className="text-right">{t.montoCierreEsperado ? dinero(t.montoCierreEsperado) : '—'}</td>
-                <td className="text-right">{t.montoCierreDeclarado ? dinero(t.montoCierreDeclarado) : '—'}</td>
-                <td className={`pr-3 text-right font-bold ${dif === null ? '' : dif < 0 ? 'text-red-600' : dif > 0 ? 'text-amber-600' : 'text-marca-700'}`}>
-                  {dif === null ? '—' : dif === 0 ? 'Cuadrada' : `${dif > 0 ? '+' : ''}${dinero(dif)}`}
-                </td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-      {!turnos.length && <div className="p-6 text-center text-slate-500">No hay turnos en este período</div>}
+      <Tabla
+        marco
+        filas={turnos}
+        clave={(t) => t.id}
+        vacio="No hay turnos en este período"
+        onFila={(t) =>
+          get<ResumenTurno>(`/turnos/${t.id}/resumen`)
+            .then(setDetalle)
+            .catch((e) => toast.error(e.message))
+        }
+        movil={(t) => (
+          <div className="flex items-start gap-3">
+            <div className="min-w-0 flex-1">
+              <div className="font-semibold text-slate-900">
+                {t.cajero ?? '—'} · {t.caja ?? '—'}
+              </div>
+              <div className="text-sm text-slate-500">Abrió {fechaHora(t.abiertoEn)}</div>
+              {t.estado !== 'ABIERTO' && <div className="text-sm text-slate-500">Cerró {fechaHora(t.cerradoEn)}</div>}
+            </div>
+            <div className="shrink-0 text-right">{t.estado === 'ABIERTO' ? <Etiqueta tono="ok">Abierto</Etiqueta> : <Diferencia valor={t.diferencia} />}</div>
+          </div>
+        )}
+        columnas={[
+          { titulo: 'Apertura', className: 'whitespace-nowrap', celda: (t) => fechaHora(t.abiertoEn) },
+          { titulo: 'Cierre', className: 'whitespace-nowrap', celda: (t) => fechaHora(t.cerradoEn) },
+          { titulo: 'Caja', celda: (t) => t.caja ?? '—' },
+          { titulo: 'Cajero', celda: (t) => t.cajero ?? '—' },
+          { titulo: 'Estado', celda: (t) => (t.estado === 'ABIERTO' ? <Etiqueta tono="ok">Abierto</Etiqueta> : <Etiqueta>Cerrado</Etiqueta>) },
+          { titulo: 'Esperado', derecha: true, className: 'whitespace-nowrap', celda: (t) => (t.montoCierreEsperado ? dinero(t.montoCierreEsperado) : '—') },
+          { titulo: 'Contado', derecha: true, className: 'whitespace-nowrap', celda: (t) => (t.montoCierreDeclarado ? dinero(t.montoCierreDeclarado) : '—') },
+          { titulo: 'Diferencia', derecha: true, className: 'whitespace-nowrap', celda: (t) => <Diferencia valor={t.diferencia} /> },
+        ]}
+      />
       {detalle && <DetalleTurno r={detalle} onCerrar={() => setDetalle(null)} />}
     </div>
   );
@@ -590,7 +571,7 @@ function DetalleTurno({ r, onCerrar }: { r: ResumenTurno; onCerrar: () => void }
         Apertura {fechaHora(r.turno.abiertoEn)} · Cierre {fechaHora(r.turno.cerradoEn)}
         {r.cerradoPor && r.cerradoPor !== r.cajero ? ` · cerrado por ${r.cerradoPor}` : ''}
       </div>
-      <div className="grid grid-cols-2 gap-6">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
         <div>
           <div className="mb-1 font-bold">Ventas</div>
           {fila(`Recibos (${r.cantidadVentas})`, dinero(r.totalVentas))}
@@ -631,30 +612,18 @@ function DetalleTurno({ r, onCerrar }: { r: ResumenTurno; onCerrar: () => void }
       {r.movimientos.length > 0 && (
         <div className="mt-4">
           <div className="mb-1 font-bold">Retiros e ingresos</div>
-          <table className="w-full text-left text-sm">
-            <thead className="text-slate-500">
-              <tr>
-                <th className="py-1">Hora</th>
-                <th>Tipo</th>
-                <th className="text-right">Monto</th>
-                <th className="pl-3">Motivo</th>
-                <th>Registró</th>
-                <th>Autorizó</th>
-              </tr>
-            </thead>
-            <tbody>
-              {r.movimientos.map((m) => (
-                <tr key={m.id} className="border-t">
-                  <td className="py-1">{new Date(m.creadoEn).toLocaleTimeString('es', { hour: '2-digit', minute: '2-digit' })}</td>
-                  <td>{m.tipo === 'RETIRO' ? 'Retiro' : 'Ingreso'}</td>
-                  <td className="text-right">{dinero(m.monto)}</td>
-                  <td className="pl-3">{m.motivo}</td>
-                  <td>{m.usuario ?? '—'}</td>
-                  <td>{m.autorizadoPor ?? '—'}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <Tabla
+            filas={r.movimientos}
+            clave={(m) => m.id}
+            columnas={[
+              { titulo: 'Hora', celda: (m) => new Date(m.creadoEn).toLocaleTimeString('es', { hour: '2-digit', minute: '2-digit' }) },
+              { titulo: 'Tipo', celda: (m) => (m.tipo === 'RETIRO' ? 'Retiro' : 'Ingreso') },
+              { titulo: 'Monto', derecha: true, className: 'whitespace-nowrap', celda: (m) => dinero(m.monto) },
+              { titulo: 'Motivo', celda: (m) => m.motivo },
+              { titulo: 'Registró', celda: (m) => m.usuario ?? '—' },
+              { titulo: 'Autorizó', celda: (m) => m.autorizadoPor ?? '—' },
+            ]}
+          />
         </div>
       )}
       <div className="mt-4 flex justify-end gap-2">
@@ -666,5 +635,18 @@ function DetalleTurno({ r, onCerrar }: { r: ResumenTurno; onCerrar: () => void }
         </Boton>
       </div>
     </Modal>
+  );
+}
+
+/** Diferencia del arqueo: cuadrada, sobrante (+) o faltante (−) */
+function Diferencia({ valor }: { valor: string | number | null | undefined }) {
+  if (valor === null || valor === undefined) return <>—</>;
+  const d = Number(valor);
+  if (d === 0) return <span className="font-semibold text-marca-800">Cuadrada</span>;
+  return (
+    <span className={`font-bold ${d < 0 ? 'text-red-700' : 'text-amber-900'}`}>
+      {d > 0 ? '+' : ''}
+      {dinero(d)}
+    </span>
   );
 }

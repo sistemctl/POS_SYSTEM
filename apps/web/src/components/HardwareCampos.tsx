@@ -31,7 +31,7 @@ export function HardwareCampos({ hw, onChange, impresoras, puertos, deshabilitad
   };
 
   return (
-    <fieldset disabled={deshabilitado} className="grid grid-cols-2 gap-4 disabled:opacity-60">
+    <fieldset disabled={deshabilitado} className="grid grid-cols-1 sm:grid-cols-2 gap-4 disabled:opacity-60">
       <Campo etiqueta="Impresora térmica">
         <select className={inputCls} value={hw.impresora.tipo} onChange={(e) => set('impresora', { tipo: e.target.value as any })}>
           <option value="windows">Impresora de Windows (USB)</option>
@@ -41,7 +41,7 @@ export function HardwareCampos({ hw, onChange, impresoras, puertos, deshabilitad
         </select>
       </Campo>
       {hw.impresora.tipo === 'serie' && (
-        <div className="grid grid-cols-2 gap-2">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
           <Campo etiqueta="Puerto COM">
             <select className={inputCls} value={hw.impresora.com ?? ''} onChange={(e) => set('impresora', { com: e.target.value })}>
               <option value="">Seleccione…</option>
@@ -104,7 +104,7 @@ export function HardwareCampos({ hw, onChange, impresoras, puertos, deshabilitad
         </select>
       </Campo>
       {hw.balanza.driver !== 'ninguna' && hw.balanza.driver !== 'simulada' ? (
-        <div className="grid grid-cols-2 gap-2">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
           <Campo etiqueta="Puerto COM">
             <select className={inputCls} value={hw.balanza.puerto ?? ''} onChange={(e) => set('balanza', { puerto: e.target.value })}>
               <option value="">Seleccione…</option>
