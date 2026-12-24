@@ -17,6 +17,8 @@ import Sistema from './admin/Sistema';
 import AltaRapida from './admin/AltaRapida';
 import RecibirMercancia from './admin/RecibirMercancia';
 import ErroresCaja from './admin/ErroresCaja';
+import Margenes from './admin/Margenes';
+import { AvisoActualizacion } from './components/AvisoActualizacion';
 import { useEffect } from 'react';
 import { useParametros } from './store/parametros';
 import { iniciarHardwareRemoto } from './lib/hardwareRemoto';
@@ -70,6 +72,7 @@ export default function App() {
         <Route path="/admin" element={<AdminLayout />}>
           <Route index element={<Navigate to="reportes" replace />} />
           <Route path="reportes" element={<Reportes />} />
+          <Route path="margenes" element={<Margenes />} />
           <Route path="productos" element={<Productos />} />
           <Route path="promociones" element={<Promociones />} />
           <Route path="inventario" element={<Inventario />} />
@@ -89,6 +92,7 @@ export default function App() {
       </Routes>
       <AutorizacionModal />
       <Toasts />
+      <AvisoActualizacion />
     </HashRouter>
   );
 }

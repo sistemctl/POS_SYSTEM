@@ -480,7 +480,7 @@ export default function Venta() {
                 <div
                   key={l.key}
                   onClick={() => venta.seleccionar(l.key)}
-                  className={`flex items-center gap-2 rounded-xl border-l-4 px-2 py-1.5 transition-colors ${
+                  className={`flex items-start gap-2 rounded-xl border-l-4 px-2 py-1.5 transition-colors ${
                     sel ? 'linea-nueva border-marca-600 bg-marca-50 shadow-sm' : 'border-transparent hover:bg-slate-50'
                   }`}
                 >
@@ -499,53 +499,61 @@ export default function Venta() {
                       <span className="text-lg">{Number(l.cantidad)}×</span>
                     )}
                   </div>
+                  {/* Dos renglones: arriba nombre y total (el nombre usa todo el ancho, hasta 2 líneas);
+                      abajo precio y botones. Antes iba todo en uno y los botones dejaban el nombre sin espacio. */}
                   <div className="min-w-0 flex-1">
-                    <div className="truncate text-lg font-semibold text-slate-900">{l.nombre}</div>
-                    <div className="truncate text-sm text-slate-500">
-                      {l.pesable ? `${dinero(l.precioUnitario)} / ${l.unidad.toLowerCase()}` : `${dinero(l.precioUnitario)} c/u`}
-                      {l.precioUnitario !== l.precioLista && <span className="ml-1 text-amber-600">(precio modificado)</span>}
-                      {Number(l.descuentoPorcentaje) > 0 && <span className="ml-1 text-amber-600">-{l.descuentoPorcentaje}%</span>}
-                      {calc?.promocionId && (
-                        <span className="ml-1 rounded bg-violet-100 px-1 text-violet-700">
-                          {catalogo.promociones.find((p) => p.id === calc.promocionId)?.nombre ?? 'Promo'}
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-1.5">
-                    {!l.pesable && (
-                      <div className="flex items-center rounded-xl bg-white p-0.5 ring-1 ring-slate-200">
-                        <button
-                          aria-label="Una menos"
-                          className="btn-touch h-11 min-h-0 w-11 min-w-0 rounded-lg text-2xl text-slate-600 hover:bg-slate-100"
-                          onClick={(e) => { e.stopPropagation(); cambiarCantidad(l.key, -1); }}
-                        >
-                          −
-                        </button>
-                        <button
-                          aria-label="Una más"
-                          className="btn-touch h-11 min-h-0 w-11 min-w-0 rounded-lg text-2xl text-marca-700 hover:bg-marca-50"
-                          onClick={(e) => { e.stopPropagation(); cambiarCantidad(l.key, 1); }}
-                        >
-                          +
-                        </button>
+                    <div className="flex items-start gap-2">
+                      <div className="line-clamp-2 min-w-0 flex-1 break-words text-lg font-semibold leading-tight text-slate-900" title={l.nombre}>
+                        {l.nombre}
                       </div>
-                    )}
-                    {sel && (
-                      <button
-                        aria-label={`Quitar ${l.nombre}`}
-                        className="btn-touch h-11 min-h-0 w-11 min-w-0 rounded-xl bg-red-50 text-lg text-red-600 ring-1 ring-red-200 hover:bg-red-100"
-                        onClick={(e) => { e.stopPropagation(); quitar(l.key); }}
-                      >
-                        ✕
-                      </button>
-                    )}
-                  </div>
-                  <div className="w-28 text-right">
-                    <div className="text-lg font-bold text-slate-900">{dinero(calc?.total ?? 0)}</div>
-                    {calc && Number(calc.descuentoPromocion) + Number(calc.descuentoManual) > 0 && (
-                      <div className="text-xs text-marca-700">ahorro {dinero(Number(calc.descuentoPromocion) + Number(calc.descuentoManual))}</div>
-                    )}
+                      <div className="shrink-0 text-right">
+                        <div className="text-lg font-bold leading-tight text-slate-900">{dinero(calc?.total ?? 0)}</div>
+                        {calc && Number(calc.descuentoPromocion) + Number(calc.descuentoManual) > 0 && (
+                          <div className="text-xs text-marca-700">ahorro {dinero(Number(calc.descuentoPromocion) + Number(calc.descuentoManual))}</div>
+                        )}
+                      </div>
+                    </div>
+                    <div className="mt-1 flex items-center gap-2">
+                      <div className="min-w-0 flex-1 truncate text-sm text-slate-500">
+                        {l.pesable ? `${dinero(l.precioUnitario)} / ${l.unidad.toLowerCase()}` : `${dinero(l.precioUnitario)} c/u`}
+                        {l.precioUnitario !== l.precioLista && <span className="ml-1 text-amber-600">(precio modificado)</span>}
+                        {Number(l.descuentoPorcentaje) > 0 && <span className="ml-1 text-amber-600">-{l.descuentoPorcentaje}%</span>}
+                        {calc?.promocionId && (
+                          <span className="ml-1 rounded bg-violet-100 px-1 text-violet-700">
+                            {catalogo.promociones.find((p) => p.id === calc.promocionId)?.nombre ?? 'Promo'}
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        {!l.pesable && (
+                          <div className="flex items-center rounded-xl bg-white p-0.5 ring-1 ring-slate-200">
+                            <button
+                              aria-label="Una menos"
+                              className="btn-touch h-11 min-h-0 w-11 min-w-0 rounded-lg text-2xl text-slate-600 hover:bg-slate-100"
+                              onClick={(e) => { e.stopPropagation(); cambiarCantidad(l.key, -1); }}
+                            >
+                              −
+                            </button>
+                            <button
+                              aria-label="Una más"
+                              className="btn-touch h-11 min-h-0 w-11 min-w-0 rounded-lg text-2xl text-marca-700 hover:bg-marca-50"
+                              onClick={(e) => { e.stopPropagation(); cambiarCantidad(l.key, 1); }}
+                            >
+                              +
+                            </button>
+                          </div>
+                        )}
+                        {sel && (
+                          <button
+                            aria-label={`Quitar ${l.nombre}`}
+                            className="btn-touch h-11 min-h-0 w-11 min-w-0 rounded-xl bg-red-50 text-lg text-red-600 ring-1 ring-red-200 hover:bg-red-100"
+                            onClick={(e) => { e.stopPropagation(); quitar(l.key); }}
+                          >
+                            ✕
+                          </button>
+                        )}
+                      </div>
+                    </div>
                   </div>
                 </div>
               );

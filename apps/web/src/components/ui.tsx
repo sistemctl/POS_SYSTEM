@@ -53,7 +53,8 @@ export function Modal({
     return () => window.removeEventListener('keydown', h);
   }, [onCerrar]);
   return (
-    <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/50 p-4">
+    // aria-modal también le indica a la recarga automática (lib/actualizacion) que hay una ventana abierta
+    <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/50 p-4" role="dialog" aria-modal="true" aria-label={titulo}>
       <div className={`w-full ${ancho} ${alto ?? 'max-h-[95vh]'} flex flex-col rounded-2xl bg-white shadow-2xl`}>
         <div className="flex shrink-0 items-center justify-between border-b px-5 py-3">
           <h2 className="text-xl font-bold">{titulo}</h2>

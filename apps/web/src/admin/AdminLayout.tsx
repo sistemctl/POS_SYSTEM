@@ -24,6 +24,7 @@ const MENU: { grupo: string; items: ItemMenu[] }[] = [
     grupo: 'Ventas',
     items: [
       { ruta: 'reportes', texto: 'Informes de ventas', ayuda: 'Cuánto se vendió hoy y por cajero', permiso: PERMISOS.REPORTE_SUCURSAL },
+      { ruta: 'margenes', texto: 'Margen de ganancia', ayuda: 'Precio de venta, costo y ganancia por producto y mes', permiso: PERMISOS.REPORTE_SUCURSAL },
       { ruta: 'turnos', texto: 'Cierres de caja', ayuda: 'Turnos, arqueos y diferencias', permiso: PERMISOS.TURNO_VER_TODOS },
     ],
   },

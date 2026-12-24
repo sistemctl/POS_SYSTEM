@@ -38,12 +38,17 @@ async function bootstrap() {
   // Servir la web compilada (opcional): http://servidor:puerto/
   const webDist = config.webDist;
   if (webDist && existsSync(webDist)) {
-    app.useStaticAssets(webDist);
+    // assets/ lleva una huella en el nombre (cambia en cada compilación): se guarda en caché un año.
+    // index.html y version.json siempre se piden de nuevo, para que la web vea las versiones nuevas sin Ctrl + F5.
+    app.useStaticAssets(webDist, {
+      setHeaders: (res: any, archivo: string) =>
+        res.setHeader('Cache-Control', /[\\/]assets[\\/]/.test(archivo) ? 'public, max-age=31536000, immutable' : 'no-cache'),
+    });
     const index = path.join(webDist, 'index.html');
     // SPA: cualquier ruta que no sea /api devuelve index.html
     app.use((req: any, res: any, next: any) => {
       if (req.method !== 'GET' || req.path.startsWith('/api') || req.path.startsWith('/updates')) return next();
-      res.sendFile(index);
+      res.sendFile(index, { headers: { 'Cache-Control': 'no-cache' } });
     });
   }
 

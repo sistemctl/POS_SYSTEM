@@ -111,9 +111,14 @@ export async function subirArchivo<T = any>(path: string, archivo: File, campo =
   return body as T;
 }
 
-/** Descarga un archivo autenticado (Excel) y lo guarda con el nombre indicado */
-export async function descargar(path: string, nombre: string) {
-  const res = await fetch(base() + path, { headers: authHeader() });
+/** Descarga un archivo autenticado (Excel) y lo guarda con el nombre indicado. Con `body` se pide por POST (JSON). */
+export async function descargar(path: string, nombre: string, body?: unknown) {
+  const res = await fetch(
+    base() + path,
+    body === undefined
+      ? { headers: authHeader() }
+      : { method: 'POST', headers: { ...authHeader(), 'Content-Type': 'application/json' }, body: JSON.stringify(body) },
+  );
   if (!res.ok) throw new ApiError(res.status, `No se pudo descargar (${res.status})`, null);
   const blob = await res.blob();
   const a = document.createElement('a');

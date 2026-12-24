@@ -3,7 +3,11 @@ import { get, post } from '../lib/api';
 import { dinero } from '../lib/config';
 import { Boton, Campo, inputCls, toast } from '../components/ui';
 
-const hoy = () => new Date().toISOString().slice(0, 10);
+/** Fecha local (YYYY-MM-DD). toISOString() da la fecha UTC, que desde las 19:00 (UTC-5) ya es el día siguiente. */
+const hoy = () => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
 
 function Tabla({ titulo, filas, columnas }: { titulo: string; filas: any[]; columnas: [string, string, ((v: any) => string)?][] }) {
   return (
