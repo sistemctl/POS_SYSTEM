@@ -14,6 +14,8 @@ export interface LineaCarrito {
   precioLista: string;
   tasaImpuesto: string;
   descuentoPorcentaje: string;
+  /** Unidades que trae, si la línea es de cajas completas */
+  caja?: number;
 }
 
 export interface DatosVenta {
@@ -26,7 +28,7 @@ interface VentaState extends DatosVenta {
   seleccion: string | null;
   /** Cantidad pendiente para el próximo producto (tecla "Cantidad" / F2) */
   multiplicador: number | null;
-  agregar: (p: ProductoCaja, cantidad?: number) => void;
+  agregar: (p: ProductoCaja, cantidad?: number, porCaja?: boolean) => void;
   setCantidad: (key: string, cantidad: string) => void;
   quitar: (key: string) => void;
   setDescuento: (key: string, pct: string) => void;
@@ -45,13 +47,13 @@ export const useVenta = create<VentaState>((set, getState) => ({
   seleccion: null,
   multiplicador: null,
 
-  agregar: (p, cantidad) => {
+  agregar: (p, cantidad, porCaja = false) => {
     const s = getState();
     const qty = new Decimal(cantidad ?? s.multiplicador ?? 1);
     // Agrupa productos por unidad iguales (necesario para promociones NxM)
     if (!p.pesable) {
       const existente = s.lineas.find(
-        (l) => l.productoId === p.id && l.precioUnitario === l.precioLista && Number(l.descuentoPorcentaje) === 0,
+        (l) => l.productoId === p.id && !!l.caja === porCaja && l.precioUnitario === l.precioLista && Number(l.descuentoPorcentaje) === 0,
       );
       if (existente) {
         set({
@@ -65,12 +67,13 @@ export const useVenta = create<VentaState>((set, getState) => ({
     const linea: LineaCarrito = {
       key: newId(),
       productoId: p.id,
-      nombre: p.nombre,
+      nombre: porCaja ? `CAJA x${p.unidadesPorCaja} ${p.nombre}` : p.nombre,
       unidad: p.unidad,
       pesable: p.pesable,
       cantidad: p.pesable ? qty.toFixed(3) : qty.toFixed(0),
-      precioUnitario: p.precio,
-      precioLista: p.precio,
+      precioUnitario: porCaja ? p.precioCaja! : p.precio,
+      precioLista: porCaja ? p.precioCaja! : p.precio,
+      caja: porCaja ? p.unidadesPorCaja! : undefined,
       tasaImpuesto: p.tasaImpuesto,
       descuentoPorcentaje: '0',
     };
@@ -107,6 +110,7 @@ export function calcularCarrito(lineas: LineaCarrito[], promociones: PromocionIn
       precioUnitario: l.precioUnitario,
       tasaImpuesto: l.tasaImpuesto,
       descuentoPorcentaje: l.descuentoPorcentaje,
+      porCaja: !!l.caja,
     })),
     { promociones, decimales: parametros().regional.decimales },
   );

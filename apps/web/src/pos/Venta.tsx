@@ -31,6 +31,7 @@ import {
   IconoMenu,
   IconoNumeral,
   IconoPausa,
+  IconoPersonas,
   IconoPorcentaje,
   IconoRecibo,
   IconoRecuperar,
@@ -41,9 +42,11 @@ import { conAutorizacion, solicitarAutorizacion } from '../components/Autorizaci
 import { EstadoConexion } from '../components/EstadoConexion';
 import { ATAJOS } from './shortcuts';
 import { BuscarModal } from './BuscarModal';
+import { AbonoModal } from './AbonoModal';
 import { CobroModal } from './CobroModal';
 import { ModalNumero } from './ModalNumero';
 import { PesarModal } from './PesarModal';
+import { UnidadOCajaModal } from './UnidadOCajaModal';
 import {
   AyudaModal,
   CerrarTurnoModal,
@@ -67,6 +70,8 @@ type ModalAbierto =
   | { tipo: 'precio' }
   | { tipo: 'ventas' }
   | { tipo: 'movimiento' }
+  | { tipo: 'abono' }
+  | { tipo: 'unidadOCaja'; producto: ProductoCaja }
   | { tipo: 'suspendidas' }
   | { tipo: 'cerrarTurno' }
   | null;
@@ -206,13 +211,18 @@ export default function Venta() {
 
   // ── Agregar productos ──
   const agregarProducto = useCallback(
-    (p: ProductoCaja, cant?: number) => {
+    /** Sin `porCaja` (se tocó el producto) se pregunta; con el lector ya se sabe por el código */
+    (p: ProductoCaja, cant?: number, porCaja?: boolean) => {
       setUltimaVenta(null);
       if (p.pesable && cant === undefined) {
         setModal({ tipo: 'pesar', producto: p });
         return;
       }
-      venta.agregar(p, cant);
+      if (p.unidadesPorCaja && p.precioCaja && porCaja === undefined) {
+        setModal({ tipo: 'unidadOCaja', producto: p });
+        return;
+      }
+      venta.agregar(p, cant, porCaja);
     },
     [venta],
   );
@@ -226,7 +236,7 @@ export default function Venta() {
         import('../lib/logs').then((m) => m.reportarError(`Producto no encontrado: ${codigo}`, undefined, 'warn')).catch(() => undefined);
         return;
       }
-      agregarProducto(r.producto, r.cantidad);
+      agregarProducto(r.producto, r.cantidad, !!r.porCaja);
     },
     !!turno && (modal === null || modal.tipo === 'buscar'),
   );
@@ -321,7 +331,7 @@ export default function Venta() {
   };
 
   // ── Cobro ──
-  const cobrar = async (pagos: PagoInput[]) => {
+  const cobrar = async (pagos: PagoInput[], clienteId?: string) => {
     if (!turno || !totales) return;
     setProcesando(true);
     try {
@@ -334,10 +344,12 @@ export default function Venta() {
               productoId: l.productoId,
               cantidad: l.cantidad,
               precioUnitario: l.precioUnitario,
+              porCaja: !!l.caja,
               descuentoPorcentaje: l.descuentoPorcentaje,
             })),
             pagos: pagos.map((p) => ({ ...p, monto: String(p.monto) })),
             totalEsperado: totales.total,
+            clienteId,
             autorizacionIds: ids,
           }),
         venta.autorizacionIds,
@@ -399,6 +411,9 @@ export default function Venta() {
     },
     { texto: 'Reimprimir último recibo', icono: IconoImpresora, ayuda: 'Si el cliente pide otra copia', onClick: reimprimirUltima },
     { texto: 'Retiro / ingreso de efectivo', icono: IconoBilletera, ayuda: 'Sacar o meter dinero al cajón', onClick: () => setModal({ tipo: 'movimiento' }) },
+    ...(params.caja.formasPago.includes('FIADO')
+      ? [{ texto: 'Abono de un fiado', icono: IconoPersonas, ayuda: 'Un cliente paga lo que debe', onClick: () => setModal({ tipo: 'abono' }) }]
+      : []),
     ...(bridge() && puede(PERMISOS.CAJA_ABRIR_CAJON)
       ? [{ texto: 'Abrir cajón', icono: IconoCaja, ayuda: 'Abre el cajón del dinero', onClick: () => { setModal(null); abrirCajon().catch((e) => toast.error(`No se pudo abrir el cajón: ${errorHardware(e)}`)); } }]
       : []),
@@ -531,7 +546,7 @@ export default function Venta() {
                     </div>
                     <div className="mt-1 flex items-center gap-2">
                       <div className="min-w-0 flex-1 truncate text-sm text-slate-500">
-                        {l.pesable ? `${dinero(l.precioUnitario)} / ${l.unidad.toLowerCase()}` : `${dinero(l.precioUnitario)} c/u`}
+                        {l.pesable ? `${dinero(l.precioUnitario)} / ${l.unidad.toLowerCase()}` : `${dinero(l.precioUnitario)} ${l.caja ? 'la caja' : 'c/u'}`}
                         {l.precioUnitario !== l.precioLista && <span className="ml-1 text-amber-700">(precio modificado)</span>}
                         {Number(l.descuentoPorcentaje) > 0 && <span className="ml-1 text-amber-700">-{l.descuentoPorcentaje}%</span>}
                         {calc?.promocionId && (
@@ -702,7 +717,7 @@ export default function Venta() {
                     <span className="mt-0.5 flex items-center justify-between gap-1 text-base font-medium leading-tight text-slate-600">
                       <span className="truncate">
                         {dinero(p.precio)}
-                        {p.pesable ? ` / ${p.unidad.toLowerCase()}` : ''}
+                        {p.pesable ? ` / ${p.unidad.toLowerCase()}` : p.unidadesPorCaja ? ' · caja' : ''}
                       </span>
                       {p.pesable && <IconoBalanza className="h-4 w-4 text-slate-500" />}
                     </span>
@@ -801,6 +816,16 @@ export default function Venta() {
           }}
         />
       )}
+      {modal?.tipo === 'unidadOCaja' && (
+        <UnidadOCajaModal
+          producto={modal.producto}
+          onCerrar={() => setModal(null)}
+          onElegir={(porCaja) => {
+            venta.agregar(modal.producto, undefined, porCaja);
+            setModal(null);
+          }}
+        />
+      )}
       {modal?.tipo === 'pesar' && (
         <PesarModal
           producto={modal.producto}
@@ -813,7 +838,7 @@ export default function Venta() {
       )}
       {modal?.tipo === 'cantidad' && (
         <ModalNumero
-          titulo={lineaSel && !lineaSel.pesable ? `¿Cuántas unidades de ${lineaSel.nombre}?` : '¿Cuántas unidades del próximo producto?'}
+          titulo={lineaSel && !lineaSel.pesable ? `¿${lineaSel.caja ? 'Cuántas cajas' : 'Cuántas unidades'} de ${lineaSel.caja ? lineaSel.nombre.replace(/^CAJA x\d+ /, '') : lineaSel.nombre}?` : '¿Cuántas unidades del próximo producto?'}
           descripcion={
             lineaSel && !lineaSel.pesable
               ? `Ahora hay ${fmtCantidad(lineaSel.cantidad, lineaSel.unidad)}. Escriba la cantidad total y toque Aceptar.`
@@ -845,6 +870,7 @@ export default function Venta() {
         <CobroModal total={totales.total} procesando={procesando} onCerrar={() => setModal(null)} onCobrar={cobrar} />
       )}
       {modal?.tipo === 'ventas' && <VentasTurnoModal onCerrar={() => setModal(null)} />}
+      {modal?.tipo === 'abono' && <AbonoModal onCerrar={() => setModal(null)} />}
       {modal?.tipo === 'movimiento' && <MovimientoCajaModal onCerrar={() => setModal(null)} />}
       {modal?.tipo === 'suspendidas' && (
         <SuspendidasModal

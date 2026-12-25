@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import { PERMISOS } from '@pos/shared';
+import { costoPorCaja, costoPorUnidad, enCajas, PERMISOS } from '@pos/shared';
 import { ApiError, get, post } from '../lib/api';
 import { dinero } from '../lib/config';
+import { confirmarCostos } from '../lib/costos';
+import { CAJA_VACIA, CamposCaja, CantidadCajas, revisarCaja, type DatosCaja } from '../components/Cajas';
 import { useParametros } from '../store/parametros';
 import { usePermiso } from '../store/sesion';
 import { Boton, Campo, EncabezadoPagina, inputCls, Modal, NumPad, toast } from '../components/ui';
@@ -17,6 +19,10 @@ interface Linea {
   stock: string;
   cantidad: string;
   costo: string;
+  /** Precio de venta, para avisar si el costo no es creíble */
+  precio?: string;
+  /** Se vende por caja: la cantidad y el costo se guardan por unidad, pero se muestran y escriben por caja */
+  caja?: number;
 }
 interface Borrador {
   lineas: Linea[];
@@ -33,6 +39,10 @@ interface Nuevo {
   categoriaId: string;
   impuestoCodigo: string;
   masDatos: boolean;
+  porCaja: boolean;
+  caja: DatosCaja;
+  /** El código escaneado es el de la caja completa */
+  codigoEsCaja: boolean;
 }
 
 const BORRADOR_KEY = 'pos.compra.borrador';
@@ -90,9 +100,12 @@ export default function RecibirMercancia() {
   const agregar = (prod: any, cantidad?: string) => {
     const previa = b.lineas.find((l) => l.productoId === prod.id);
     const resto = b.lineas.filter((l) => l.productoId !== prod.id);
+    const caja: number | undefined = prod.unidadesPorCaja || undefined;
+    // Con el código de la caja, o al elegirlo por nombre, llega una caja; con el de la unidad, una unidad
+    const una = caja && prod.esCaja !== false ? caja : 1;
     let linea: Linea;
     if (previa) {
-      linea = prod.pesable && !cantidad ? previa : { ...previa, cantidad: String(Number(previa.cantidad || 0) + Number(cantidad ?? 1)) };
+      linea = prod.pesable && !cantidad ? previa : { ...previa, cantidad: String(Number(previa.cantidad || 0) + Number(cantidad ?? una)) };
     } else {
       linea = {
         productoId: prod.id,
@@ -100,8 +113,10 @@ export default function RecibirMercancia() {
         unidad: prod.unidad,
         pesable: prod.pesable,
         stock: prod.stock ?? '0',
-        cantidad: cantidad ?? (prod.pesable ? '' : '1'),
+        cantidad: cantidad ?? (prod.pesable ? '' : String(una)),
         costo: Number(prod.costo) > 0 ? String(Number(prod.costo)) : '',
+        precio: prod.precio ? String(prod.precio) : undefined,
+        caja,
       };
     }
     setB({ ...b, lineas: [linea, ...resto] });
@@ -121,6 +136,9 @@ export default function RecibirMercancia() {
       categoriaId: ultimo.categoriaId ?? '',
       impuestoCodigo: ultimo.impuestoCodigo ?? p.regional.impuestoPorDefecto,
       masDatos: false,
+      porCaja: false,
+      caja: CAJA_VACIA,
+      codigoEsCaja: false,
     });
   };
 
@@ -171,22 +189,27 @@ export default function RecibirMercancia() {
     if (!nuevo.cantidad || Number(nuevo.cantidad) <= 0) return toast.error('Escriba cuántas llegaron');
     const imp = impuestos.find((i) => i.codigo === nuevo.impuestoCodigo) ?? impuestos[0];
     const codigoBarras = nuevo.codigo.trim();
+    const caja = nuevo.porCaja ? revisarCaja(nuevo.caja, nuevo.nombre, nuevo.precio) : null;
+    if (nuevo.porCaja ? !caja : !confirmarCostos([nuevo])) return;
+    const costo = caja ? (Number(caja.costo) > 0 ? caja.costo : '') : nuevo.costo;
+    const deCaja = !!caja && nuevo.codigoEsCaja && !!codigoBarras;
     setGuardando(true);
     try {
       escribir(ULTIMO_KEY, { categoriaId: nuevo.categoriaId, impuestoCodigo: imp.codigo });
       const prod = await post('/catalogo/productos/rapido', {
-        sku: codigoBarras, // sin código de barras → el servidor asigna P00001…
+        ...(caja && { unidadesPorCaja: caja.unidadesPorCaja, precioCaja: caja.precioCaja, codigoCaja: deCaja ? codigoBarras : null }),
+        sku: deCaja ? '' : codigoBarras, // sin código de barras → el servidor asigna P00001…
         nombre: nuevo.nombre.trim(),
         categoriaId: nuevo.categoriaId || null,
         unidad: nuevo.pesable ? 'KG' : 'UND',
         pesable: nuevo.pesable,
         precio: nuevo.precio,
-        costo: nuevo.costo || undefined,
+        costo: costo || undefined,
         tasaImpuesto: String(imp.tasa),
         impuestoCodigo: imp.codigo,
-        codigos: codigoBarras ? [codigoBarras] : [],
+        codigos: codigoBarras && !deCaja ? [codigoBarras] : [],
       });
-      agregar({ ...prod, stock: '0', costo: nuevo.costo || '0' }, nuevo.cantidad);
+      agregar({ ...prod, stock: '0', costo: costo || '0' }, nuevo.cantidad);
       pitido(true);
       toast.ok(`Producto "${prod.nombre}" creado`);
       setNuevo(null);
@@ -199,10 +222,18 @@ export default function RecibirMercancia() {
   };
 
   const cambiar = (i: number, cambios: Partial<Linea>) => setB((x) => ({ ...x, lineas: x.lineas.map((l, j) => (j === i ? { ...l, ...cambios } : l)) }));
+  const aceptarEdicion = () => {
+    if (!editar) return;
+    const n = b.lineas[editar.i]?.caja;
+    const valor = editar.campo === 'costo' && n && editar.valor ? costoPorUnidad(editar.valor, n) : editar.valor;
+    cambiar(editar.i, { [editar.campo]: valor });
+    setEditar(null);
+    foco();
+  };
   const quitar = (i: number) => setB((x) => ({ ...x, lineas: x.lineas.filter((_, j) => j !== i) }));
   const sumar = (i: number, d: number) => {
     const l = b.lineas[i];
-    const v = Math.max(0, Number(l.cantidad || 0) + d);
+    const v = Math.max(0, Number(l.cantidad || 0) + d * (l.caja ?? 1));
     cambiar(i, { cantidad: String(v) });
   };
 
@@ -213,6 +244,7 @@ export default function RecibirMercancia() {
   const guardar = async () => {
     if (!b.lineas.length) return toast.error('Escanee al menos un producto');
     if (incompletas.length) return toast.error(`Falta la cantidad de: ${incompletas.map((l) => l.nombre).join(', ')}`);
+    if (!confirmarCostos(b.lineas)) return;
     setGuardando(true);
     try {
       await post('/inventario/compras', {
@@ -240,16 +272,19 @@ export default function RecibirMercancia() {
 
   if (modo === 'central') {
     return (
-      <div className="rounded-xl bg-amber-50 p-6 text-lg text-amber-900">
-        La mercancía se recibe en la <b>tienda</b>: abra esta pantalla conectada al servidor de la tienda donde llegó el pedido, para que se sume a
-        su inventario.
+      <div className="space-y-4">
+        <EncabezadoPagina titulo="Recibir mercancía" />
+        <div className="rounded-xl bg-amber-50 p-6 text-lg text-amber-900">
+          La mercancía se recibe en la <b>tienda</b>: abra esta pantalla conectada al servidor de la tienda donde llegó el pedido, para que se sume a
+          su inventario.
+        </div>
       </div>
     );
   }
 
   return (
     <div className="mx-auto max-w-5xl space-y-4 pb-56 sm:pb-40">
-      <EncabezadoPagina titulo="Recibir mercancía">
+      <EncabezadoPagina titulo="Recibir mercancía" ayuda="Entrada de un pedido: se suma al inventario">
         {b.lineas.length > 0 && (
           <Boton className="!text-red-700" onClick={descartar}>
             Descartar
@@ -326,6 +361,7 @@ export default function RecibirMercancia() {
                 <div className="truncate text-lg font-medium">{l.nombre}</div>
                 <div className="text-sm text-slate-500">
                   Había {cant(l.stock)} · quedarán <b>{cant(Number(l.stock) + Number(l.cantidad || 0))}</b>
+                  {l.caja && ` unidades · caja de ${l.caja}`}
                 </div>
               </div>
               <div className="flex items-center gap-1">
@@ -335,7 +371,7 @@ export default function RecibirMercancia() {
                   </button>
                 )}
                 <button type="button" className="btn-touch h-14 min-w-[6rem] border border-slate-300 bg-white px-3 text-2xl font-bold" onClick={() => setEditar({ i, campo: 'cantidad', valor: l.cantidad })}>
-                  {l.cantidad ? cant(l.cantidad) : '?'}
+                  {!l.cantidad ? '?' : l.caja ? <span className="text-lg">{enCajas(l.cantidad, l.caja)}</span> : cant(l.cantidad)}
                   {l.pesable && <span className="ml-1 text-sm font-normal">kg</span>}
                 </button>
                 {!l.pesable && (
@@ -344,9 +380,9 @@ export default function RecibirMercancia() {
                   </button>
                 )}
               </div>
-              <button type="button" className="btn-touch h-14 w-32 border border-slate-300 bg-white px-2 text-right text-base" onClick={() => setEditar({ i, campo: 'costo', valor: l.costo })}>
-                <span className="block text-xs text-slate-500">costo c/u</span>
-                {l.costo ? dinero(l.costo) : '—'}
+              <button type="button" className="btn-touch h-14 w-32 border border-slate-300 bg-white px-2 text-right text-base" onClick={() => setEditar({ i, campo: 'costo', valor: l.costo && l.caja ? costoPorCaja(l.costo, l.caja) : l.costo })}>
+                <span className="block text-xs text-slate-500">{l.caja ? 'costo caja' : 'costo c/u'}</span>
+                {l.costo ? dinero(l.caja ? costoPorCaja(l.costo, l.caja) : l.costo) : '—'}
               </button>
               <div className="ml-auto text-right font-semibold sm:w-28">{l.costo ? dinero(Number(l.cantidad || 0) * Number(l.costo)) : ''}</div>
               <button type="button" className="btn-touch flex h-14 w-12 items-center justify-center text-red-600 hover:bg-red-50" aria-label="Quitar" onClick={() => quitar(i)}>
@@ -387,7 +423,15 @@ export default function RecibirMercancia() {
 
       {/* Teclado para cantidad / costo */}
       {editar && (
-        <Modal titulo={`${editar.campo === 'cantidad' ? 'Cantidad' : 'Costo por unidad'} · ${b.lineas[editar.i]?.nombre ?? ''}`} onCerrar={() => setEditar(null)} ancho="max-w-sm">
+        <Modal titulo={`${editar.campo === 'cantidad' ? 'Cantidad' : b.lineas[editar.i]?.caja ? 'Costo de la caja' : 'Costo por unidad'} · ${b.lineas[editar.i]?.nombre ?? ''}`} onCerrar={() => setEditar(null)} ancho="max-w-sm">
+          {editar.campo === 'cantidad' && b.lineas[editar.i]?.caja ? (
+            <div className="space-y-4">
+              <CantidadCajas autoFocus unidades={b.lineas[editar.i].caja!} inicial={editar.valor} onChange={(valor) => setEditar({ ...editar, valor })} />
+              <Boton variante="primario" className="w-full" onClick={aceptarEdicion}>
+                Aceptar
+              </Boton>
+            </div>
+          ) : (
           <div className="space-y-3">
             <input
               className={`${inputCls} w-full text-center text-3xl`}
@@ -397,9 +441,7 @@ export default function RecibirMercancia() {
               onChange={(e) => setEditar({ ...editar, valor: num(e.target.value) })}
               onKeyDown={(e) => {
                 if (e.key === 'Enter') {
-                  cambiar(editar.i, { [editar.campo]: editar.valor });
-                  setEditar(null);
-                  foco();
+                  aceptarEdicion();
                 }
               }}
             />
@@ -407,13 +449,10 @@ export default function RecibirMercancia() {
               valor={editar.valor}
               onChange={(v) => setEditar({ ...editar, valor: v })}
               decimales={editar.campo === 'costo' || !!b.lineas[editar.i]?.pesable || b.lineas[editar.i]?.unidad !== 'UND'}
-              onEnter={() => {
-                cambiar(editar.i, { [editar.campo]: editar.valor });
-                setEditar(null);
-                foco();
-              }}
+              onEnter={aceptarEdicion}
             />
           </div>
+          )}
         </Modal>
       )}
 
@@ -433,6 +472,31 @@ export default function RecibirMercancia() {
             <Campo etiqueta="Nombre del producto">
               <input className={`${inputCls} w-full`} autoFocus value={nuevo.nombre} onChange={(e) => setNuevo({ ...nuevo, nombre: e.target.value })} />
             </Campo>
+            <label className="flex items-center gap-3 text-lg">
+              <input type="checkbox" className="h-7 w-7" checked={nuevo.porCaja} onChange={(e) => setNuevo({ ...nuevo, porCaja: e.target.checked, pesable: false, cantidad: '', codigoEsCaja: e.target.checked && !!nuevo.codigo })} />
+              Se vende por caja y por unidad
+            </label>
+            {nuevo.porCaja && (
+              <>
+                <CamposCaja sinCodigo valor={nuevo.caja} onChange={(caja) => setNuevo({ ...nuevo, caja })} precio={nuevo.precio} onPrecio={(precio) => setNuevo({ ...nuevo, precio })} />
+                {nuevo.codigo && (
+                  <Campo etiqueta="El código escaneado es de">
+                    <select className={inputCls} value={nuevo.codigoEsCaja ? 'CAJA' : 'UNIDAD'} onChange={(e) => setNuevo({ ...nuevo, codigoEsCaja: e.target.value === 'CAJA' })}>
+                      <option value="CAJA">La caja completa</option>
+                      <option value="UNIDAD">Una unidad</option>
+                    </select>
+                  </Campo>
+                )}
+                {Number(nuevo.caja.unidadesPorCaja) >= 2 && (
+                  <div>
+                    <div className="mb-1 text-lg font-semibold">¿Cuánto llegó?</div>
+                    <CantidadCajas key={nuevo.caja.unidadesPorCaja} unidades={Number(nuevo.caja.unidadesPorCaja)} onChange={(cantidad) => setNuevo({ ...nuevo, cantidad })} />
+                  </div>
+                )}
+              </>
+            )}
+            {!nuevo.porCaja && (
+            <>
             <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
               <Campo etiqueta={`Precio de venta${nuevo.pesable ? ' (kg)' : ''}`}>
                 <input className={`${inputCls} w-full text-xl font-bold`} inputMode="decimal" value={nuevo.precio} onChange={(e) => setNuevo({ ...nuevo, precio: num(e.target.value) })} />
@@ -448,6 +512,8 @@ export default function RecibirMercancia() {
               <input type="checkbox" className="h-7 w-7" checked={nuevo.pesable} onChange={(e) => setNuevo({ ...nuevo, pesable: e.target.checked })} />
               Se vende por peso (kg)
             </label>
+            </>
+            )}
             {!nuevo.masDatos ? (
               <button type="button" className="text-marca-700 underline" onClick={() => setNuevo({ ...nuevo, masDatos: true })}>
                 Más datos (categoría, impuesto)

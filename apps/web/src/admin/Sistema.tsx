@@ -18,7 +18,7 @@ import { Boton, Campo, elegidoCls, EncabezadoPagina, inputCls, Modal, Tarjeta, t
 import { IconoBajar, IconoSubir } from '../components/iconos';
 import { useModoServidor } from './AdminLayout';
 
-const PESTANAS = ['Regional e impuestos', 'Marca', 'Ticket', 'Caja', 'Pantalla de caja'] as const;
+const PESTANAS = ['País e impuestos', 'Marca', 'Recibo', 'Caja', 'Pantalla de caja'] as const;
 type Pestana = (typeof PESTANAS)[number];
 
 const FORMAS_PAGO: { id: MetodoPago; nombre: string }[] = [
@@ -27,6 +27,7 @@ const FORMAS_PAGO: { id: MetodoPago; nombre: string }[] = [
   { id: 'BILLETERA', nombre: 'Billetera digital (Nequi, Yape, Daviplata…)' },
   { id: 'TRANSFERENCIA', nombre: 'Transferencia' },
   { id: 'OTRO', nombre: 'Otro' },
+  { id: 'FIADO', nombre: 'Fiado (el cliente paga después)' },
 ];
 
 /** Ticket de ejemplo para la vista previa */
@@ -142,7 +143,7 @@ export default function Sistema() {
   const aplicarGlobal = useParametros((s) => s.aplicar);
   const [p, setP] = useState<Parametros | null>(null);
   const [original, setOriginal] = useState('');
-  const [pestana, setPestana] = useState<Pestana>('Regional e impuestos');
+  const [pestana, setPestana] = useState<Pestana>('País e impuestos');
   const [guardando, setGuardando] = useState(false);
 
   useEffect(() => {
@@ -180,7 +181,7 @@ export default function Sistema() {
 
   return (
     <div className="space-y-4">
-      <EncabezadoPagina titulo="Configuración del sistema">
+      <EncabezadoPagina titulo="Configuración" ayuda="País, impuestos, recibo y funcionamiento de la caja">
         {puedeEditar && (
           <>
             <Boton disabled={!cambios || guardando} onClick={() => setP(JSON.parse(original))}>
@@ -216,10 +217,10 @@ export default function Sistema() {
         ))}
       </div>
 
-      <fieldset disabled={!puedeEditar} className="rounded-xl border bg-white p-5">
-        {pestana === 'Regional e impuestos' && <Regional p={p} setP={setP} set={set} />}
+      <fieldset disabled={!puedeEditar} className="min-w-0 rounded-xl border bg-white p-4 sm:p-5">
+        {pestana === 'País e impuestos' && <Regional p={p} setP={setP} set={set} />}
         {pestana === 'Marca' && <Marca p={p} set={set} />}
-        {pestana === 'Ticket' && <Ticket p={p} set={set} />}
+        {pestana === 'Recibo' && <Ticket p={p} set={set} />}
         {pestana === 'Caja' && <Caja p={p} set={set} />}
         {pestana === 'Pantalla de caja' && <PantallaCaja editable={puedeEditar} />}
       </fieldset>
@@ -231,120 +232,131 @@ type Setter = <K extends keyof Parametros>(k: K, v: Partial<Parametros[K]>) => v
 
 function Regional({ p, setP, set }: { p: Parametros; setP: (p: Parametros) => void; set: Setter }) {
   const r = p.regional;
+  const cobra = r.impuestos.some((i) => i.tasa > 0);
+  // La lista de impuestos solo interesa a quien cobra; se abre sola al elegir «Sí»
+  const [verImpuestos, setVerImpuestos] = useState(cobra);
+  useEffect(() => {
+    if (cobra) setVerImpuestos(true);
+  }, [cobra]);
+  const campo = `${inputCls} w-full`;
   return (
-    <div className="space-y-5">
-      <div>
-        <div className="mb-2 font-semibold">Elegir país (rellena moneda, impuestos y billetes; luego puede ajustar cada valor)</div>
-        <div className="flex flex-wrap gap-2">
+    <div className="space-y-6">
+      <section>
+        <h2 className="text-lg font-bold text-slate-900">País</h2>
+        <p className="mb-3 text-sm text-slate-500">Al elegirlo se llenan solos la moneda, los impuestos y los billetes.</p>
+        <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
           {Object.entries(PRESETS_PAIS).map(([codigo, x]) => (
             <Boton key={codigo} className={r.monedaCodigo === x.monedaCodigo && r.pais === x.pais ? elegidoCls : ''} onClick={() => setP(aplicarPreset(p, codigo))}>
-              {x.pais} ({x.monedaCodigo})
+              {x.pais}
             </Boton>
           ))}
         </div>
-      </div>
-      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-        <Campo etiqueta="País">
-          <input className={inputCls} value={r.pais} onChange={(e) => set('regional', { pais: e.target.value })} />
-        </Campo>
-        <Campo etiqueta="Símbolo de moneda">
-          <input className={inputCls} value={r.monedaSimbolo} maxLength={5} onChange={(e) => set('regional', { monedaSimbolo: e.target.value })} />
-        </Campo>
-        <Campo etiqueta="Código de moneda (ISO)">
-          <input className={inputCls} value={r.monedaCodigo} maxLength={3} onChange={(e) => set('regional', { monedaCodigo: e.target.value.toUpperCase() })} />
-        </Campo>
-        <Campo etiqueta="Decimales">
-          <select className={inputCls} value={r.decimales} onChange={(e) => set('regional', { decimales: Number(e.target.value) as 0 | 2 })}>
-            <option value={0}>Sin decimales (ej. pesos)</option>
-            <option value={2}>2 decimales</option>
-          </select>
-        </Campo>
-        <Campo etiqueta="Separador de miles">
-          <select className={inputCls} value={r.separadorMiles} onChange={(e) => set('regional', { separadorMiles: e.target.value as any })}>
-            <option value=".">Punto (1.000)</option>
-            <option value=",">Coma (1,000)</option>
-            <option value=" ">Espacio (1 000)</option>
-            <option value="">Ninguno (1000)</option>
-          </select>
-        </Campo>
-        <Campo etiqueta="Separador decimal">
-          <select className={inputCls} value={r.separadorDecimal} onChange={(e) => set('regional', { separadorDecimal: e.target.value as any })}>
-            <option value=",">Coma (0,50)</option>
-            <option value=".">Punto (0.50)</option>
-          </select>
-        </Campo>
-        <Campo etiqueta="Identificación fiscal">
-          <input className={inputCls} value={r.etiquetaFiscal} placeholder="NIT, RUC, RFC…" onChange={(e) => set('regional', { etiquetaFiscal: e.target.value })} />
-        </Campo>
-        <Campo etiqueta="Nombre del impuesto">
-          <input className={inputCls} value={r.nombreImpuesto} placeholder="IVA, IGV…" onChange={(e) => set('regional', { nombreImpuesto: e.target.value })} />
-        </Campo>
-      </div>
-      <div className="rounded-lg bg-slate-100 p-3 text-lg">
-        Ejemplo: <b>{formatearDinero(1234567.5, r)}</b>
-      </div>
-      {r.decimales === 0 && (
-        <div className="rounded-xl bg-amber-50 p-3 text-amber-900">
-          Sin decimales: los totales se redondean a pesos enteros. Revise que los precios de los productos no tengan centavos.
+      </section>
+
+      <section className="border-t pt-5">
+        <h2 className="text-lg font-bold text-slate-900">Moneda</h2>
+        <p className="mb-3 text-slate-600">
+          Los precios se ven así: <b className="whitespace-nowrap text-slate-900">{formatearDinero(1234567.5, r)}</b>
+        </p>
+        <div className="grid grid-cols-2 gap-4 lg:grid-cols-3">
+          <Campo etiqueta="Símbolo">
+            <input className={campo} value={r.monedaSimbolo} maxLength={5} onChange={(e) => set('regional', { monedaSimbolo: e.target.value })} />
+          </Campo>
+          <Campo etiqueta="Código">
+            <input className={campo} value={r.monedaCodigo} maxLength={3} onChange={(e) => set('regional', { monedaCodigo: e.target.value.toUpperCase() })} />
+          </Campo>
+          <div className="max-lg:col-span-2">
+            <Campo etiqueta="Centavos">
+              <select className={campo} value={r.decimales} onChange={(e) => set('regional', { decimales: Number(e.target.value) as 0 | 2 })}>
+                <option value={0}>Sin centavos</option>
+                <option value={2}>Con centavos</option>
+              </select>
+            </Campo>
+          </div>
+          <div className="max-sm:col-span-2">
+            <Campo etiqueta="Separar los miles con">
+              <select className={campo} value={r.separadorMiles} onChange={(e) => set('regional', { separadorMiles: e.target.value as any })}>
+                <option value=".">Punto: 1.000</option>
+                <option value=",">Coma: 1,000</option>
+                <option value=" ">Espacio: 1 000</option>
+                <option value="">Nada: 1000</option>
+              </select>
+            </Campo>
+          </div>
+          <div className="max-sm:col-span-2">
+            <Campo etiqueta="Separar los decimales con">
+              <select className={campo} value={r.separadorDecimal} onChange={(e) => set('regional', { separadorDecimal: e.target.value as any })}>
+                <option value=",">Coma: 0,50</option>
+                <option value=".">Punto: 0.50</option>
+              </select>
+            </Campo>
+          </div>
         </div>
-      )}
+        {r.decimales === 0 && <p className="mt-3 text-sm text-slate-500">Los totales se redondean a números enteros. Los precios de los productos no deben tener centavos.</p>}
+      </section>
+
+      <section className="border-t pt-5">
+        <h2 className="mb-3 text-lg font-bold text-slate-900">Nombres en el recibo</h2>
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+          <Campo etiqueta="País">
+            <input className={campo} value={r.pais} onChange={(e) => set('regional', { pais: e.target.value })} />
+          </Campo>
+          <Campo etiqueta="Documento del negocio">
+            <input className={campo} value={r.etiquetaFiscal} placeholder="NIT, RUC, RFC…" onChange={(e) => set('regional', { etiquetaFiscal: e.target.value })} />
+          </Campo>
+          <Campo etiqueta="Impuesto">
+            <input className={campo} value={r.nombreImpuesto} placeholder="IVA, IGV…" onChange={(e) => set('regional', { nombreImpuesto: e.target.value })} />
+          </Campo>
+        </div>
+      </section>
 
       <CobraImpuesto p={p} set={set} />
 
-      <div>
-        <div className="font-semibold">Impuestos</div>
-        <div className="mb-2 text-sm text-slate-500">
-          Al guardar, los productos se ajustan solos: si cambia una tasa, se aplica a todos sus productos; si elimina un impuesto, sus productos pasan al
-          impuesto por defecto. Para no cobrar {r.nombreImpuesto || 'impuesto'}, deje un solo impuesto con tasa 0.
+      <details open={verImpuestos} onToggle={(e) => setVerImpuestos(e.currentTarget.open)}>
+        <summary className="cursor-pointer py-3 text-lg font-bold text-slate-900">Lista de impuestos ({r.impuestos.length})</summary>
+        <p className="mb-3 text-sm text-slate-500">
+          Al guardar, el cambio se aplica a los productos que usan ese impuesto. Si quita uno, sus productos pasan al marcado para productos nuevos.
+        </p>
+        <div className="space-y-3">
+          {r.impuestos.map((imp, i) => {
+            const cambiar = (v: Partial<typeof imp>) => set('regional', { impuestos: r.impuestos.map((x, j) => (j === i ? { ...x, ...v } : x)) });
+            return (
+              <div key={i} className="grid grid-cols-2 items-end gap-3 rounded-xl border p-3 lg:grid-cols-[1fr_9rem_8rem_auto_auto]">
+                <div className="max-lg:col-span-2">
+                  <Campo etiqueta="Nombre en el recibo">
+                    <input className={campo} value={imp.nombre} onChange={(e) => cambiar({ nombre: e.target.value })} />
+                  </Campo>
+                </div>
+                <Campo etiqueta="Código">
+                  <input className={campo} value={imp.codigo} onChange={(e) => cambiar({ codigo: e.target.value.toUpperCase().replace(/[^A-Z0-9_]/g, '') })} />
+                </Campo>
+                <Campo etiqueta="Porcentaje (%)">
+                  <input className={campo} type="number" min={0} max={100} step="0.01" value={imp.tasa} onChange={(e) => cambiar({ tasa: Number(e.target.value) })} />
+                </Campo>
+                <label className="flex min-h-12 items-center gap-2">
+                  <input type="radio" name="impuesto-por-defecto" className="h-6 w-6 shrink-0" checked={r.impuestoPorDefecto === imp.codigo} onChange={() => set('regional', { impuestoPorDefecto: imp.codigo })} />
+                  Productos nuevos
+                </label>
+                <Boton
+                  className="!text-red-700"
+                  disabled={r.impuestos.length <= 1}
+                  onClick={() => {
+                    const resto = r.impuestos.filter((_, j) => j !== i);
+                    // Si se elimina el impuesto por defecto, pasa a ser el primero que queda (si no, el guardado falla)
+                    const porDefecto = resto.some((x) => x.codigo === r.impuestoPorDefecto) ? r.impuestoPorDefecto : resto[0].codigo;
+                    set('regional', { impuestos: resto, impuestoPorDefecto: porDefecto });
+                  }}
+                >
+                  Quitar
+                </Boton>
+              </div>
+            );
+          })}
         </div>
-        <div className="overflow-x-auto">
-        <table className="w-full min-w-[640px] text-left">
-          <thead className="text-sm text-slate-500">
-            <tr>
-              <th className="p-1">Código</th>
-              <th>Nombre en el ticket</th>
-              <th>Tasa %</th>
-              <th>Por defecto</th>
-              <th />
-            </tr>
-          </thead>
-          <tbody>
-            {r.impuestos.map((imp, i) => {
-              const cambiar = (v: Partial<typeof imp>) => set('regional', { impuestos: r.impuestos.map((x, j) => (j === i ? { ...x, ...v } : x)) });
-              return (
-                <tr key={i}>
-                  <td className="p-1">
-                    <input className={`${inputCls} w-32`} value={imp.codigo} onChange={(e) => cambiar({ codigo: e.target.value.toUpperCase().replace(/[^A-Z0-9_]/g, '') })} />
-                  </td>
-                  <td className="p-1">
-                    <input className={`${inputCls} w-full`} value={imp.nombre} onChange={(e) => cambiar({ nombre: e.target.value })} />
-                  </td>
-                  <td className="p-1">
-                    <input className={`${inputCls} w-24`} type="number" min={0} max={100} step="0.01" value={imp.tasa} onChange={(e) => cambiar({ tasa: Number(e.target.value) })} />
-                  </td>
-                  <td className="p-1 text-center">
-                    <input type="radio" className="h-7 w-7" checked={r.impuestoPorDefecto === imp.codigo} onChange={() => set('regional', { impuestoPorDefecto: imp.codigo })} />
-                  </td>
-                  <td className="p-1">
-                    <Boton className="!text-red-700" disabled={r.impuestos.length <= 1} onClick={() => {
-                        const resto = r.impuestos.filter((_, j) => j !== i);
-                        // Si se elimina el impuesto por defecto, pasa a ser el primero que queda (si no, el guardado falla)
-                        const porDefecto = resto.some((x) => x.codigo === r.impuestoPorDefecto) ? r.impuestoPorDefecto : resto[0].codigo;
-                        set('regional', { impuestos: resto, impuestoPorDefecto: porDefecto });
-                      }}>
-                      Quitar
-                    </Boton>
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-        </div>
-        <Boton className="mt-2" onClick={() => set('regional', { impuestos: [...r.impuestos, { codigo: `IMP${r.impuestos.length + 1}`, nombre: 'Nuevo', tasa: 0 }] })}>
+        <Boton className="mt-3 max-sm:w-full" onClick={() => set('regional', { impuestos: [...r.impuestos, { codigo: `IMP${r.impuestos.length + 1}`, nombre: 'Nuevo', tasa: 0 }] })}>
           + Agregar impuesto
         </Boton>
-      </div>
+      </details>
     </div>
   );
 }
@@ -361,16 +373,16 @@ function CobraImpuesto({ p, set }: { p: Parametros; set: Setter }) {
       ? set('regional', { impuestos: preset.impuestos.map((i) => ({ ...i })), impuestoPorDefecto: preset.impuestoPorDefecto })
       : set('regional', { impuestos: [{ codigo: 'IVA', nombre, tasa: 19 }, ...r.impuestos.filter((i) => i.codigo !== 'IVA')], impuestoPorDefecto: 'IVA' });
   return (
-    <div className="rounded-xl border p-4">
-      <div className="text-lg font-semibold">¿Su negocio cobra {nombre}?</div>
+    <div className="border-t pt-5">
+      <div className="text-lg font-bold text-slate-900">¿Su negocio cobra {nombre}?</div>
       <div className="mb-3 text-sm text-slate-500">
-        Si elige <b>No</b>, todos los productos quedan sin {nombre} y el ticket no muestra la línea de {nombre}. Los precios de venta no cambian. Toque «Guardar cambios» para aplicarlo.
+        Si elige <b>No</b>, todos los productos quedan sin {nombre} y el recibo no muestra la línea de {nombre}. Los precios de venta no cambian. Toque «Guardar cambios» para aplicarlo.
       </div>
       <div className="flex gap-3">
-        <Boton className={`flex-1 text-lg sm:max-w-56 ${cobra ? elegidoCls : ''}`} onClick={() => !cobra && siCobrar()}>
+        <Boton className={`flex-1 max-sm:!px-2 sm:max-w-56 sm:text-lg ${cobra ? elegidoCls : ''}`} onClick={() => !cobra && siCobrar()}>
           Sí, cobro {nombre}
         </Boton>
-        <Boton className={`flex-1 text-lg sm:max-w-56 ${!cobra ? elegidoCls : ''}`} onClick={() => cobra && noCobrar()}>
+        <Boton className={`flex-1 max-sm:!px-2 sm:max-w-56 sm:text-lg ${!cobra ? elegidoCls : ''}`} onClick={() => cobra && noCobrar()}>
           No cobro {nombre}
         </Boton>
       </div>
@@ -382,9 +394,9 @@ function Marca({ p, set }: { p: Parametros; set: Setter }) {
   const m = p.marca;
   const [subiendo, setSubiendo] = useState(false);
   return (
-    <div className="grid gap-6 lg:grid-cols-2">
+    <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
       <div className="space-y-4">
-        <Campo etiqueta="Nombre comercial (aparece en el ticket y en la caja)">
+        <Campo etiqueta="Nombre comercial (aparece en el recibo y en la caja)">
           <input className={inputCls} value={m.nombreComercial} onChange={(e) => set('marca', { nombreComercial: e.target.value })} />
         </Campo>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -395,9 +407,10 @@ function Marca({ p, set }: { p: Parametros; set: Setter }) {
             <input type="color" className="h-14 w-full" value={m.colorAcento} onChange={(e) => set('marca', { colorAcento: e.target.value })} />
           </Campo>
         </div>
-        <Campo etiqueta="Logo (PNG o JPG; para el ticket se convierte a blanco y negro)">
+        <Campo etiqueta="Logo (PNG o JPG; para el recibo se convierte a blanco y negro)">
           <input
             type="file"
+            className="w-full min-w-0"
             accept="image/*"
             disabled={subiendo}
             onChange={async (e) => {
@@ -451,7 +464,7 @@ function Marca({ p, set }: { p: Parametros; set: Setter }) {
 function Ticket({ p, set }: { p: Parametros; set: Setter }) {
   const t = p.ticket;
   return (
-    <div className="grid gap-6 lg:grid-cols-[1fr_auto]">
+    <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1fr_auto]">
       <div className="space-y-4">
         <Campo etiqueta="Líneas adicionales del encabezado (una por línea, máx. 6). Ej.: régimen, resolución, horario">
           <textarea
@@ -460,7 +473,7 @@ function Ticket({ p, set }: { p: Parametros; set: Setter }) {
             onChange={(e) => set('ticket', { encabezado: e.target.value.split('\n').slice(0, 6) })}
           />
         </Campo>
-        <Campo etiqueta="Mensaje al pie (cada sucursal puede tener el suyo en Sucursales)">
+        <Campo etiqueta="Mensaje al pie (cada tienda puede tener el suyo en Tiendas y cajas)">
           <textarea className="h-20 rounded-lg border border-slate-300 p-2 text-lg" value={t.pie} onChange={(e) => set('ticket', { pie: e.target.value })} />
         </Campo>
         <Campo etiqueta="Código QR al final (página web, encuesta, WhatsApp… vacío = sin QR)">
@@ -484,7 +497,7 @@ function Ticket({ p, set }: { p: Parametros; set: Setter }) {
         {(
           [
             ['mostrarLogo', 'Imprimir el logo'],
-            ['mostrarDatosFiscales', `Imprimir ${p.regional.etiquetaFiscal} de la sucursal`],
+            ['mostrarDatosFiscales', `Imprimir ${p.regional.etiquetaFiscal} de la tienda`],
             ['mostrarAhorro', 'Mostrar «Usted ahorró» cuando hay descuentos'],
           ] as const
         ).map(([k, texto]) => (
@@ -495,7 +508,7 @@ function Ticket({ p, set }: { p: Parametros; set: Setter }) {
         ))}
         <div className="text-sm text-slate-500">
           El ancho real del papel de cada caja se elige en la propia caja (Configuración → Impresora). La dirección, teléfono y {p.regional.etiquetaFiscal} se toman
-          de cada sucursal.
+          de cada tienda.
         </div>
       </div>
       <div>
@@ -511,7 +524,7 @@ function Caja({ p, set }: { p: Parametros; set: Setter }) {
   const [billetes, setBilletes] = useState(c.billetesRapidos.join(', '));
   useEffect(() => setBilletes(c.billetesRapidos.join(', ')), [c.billetesRapidos.join(',')]);
   return (
-    <div className="grid gap-5 lg:grid-cols-2">
+    <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
       <div className="space-y-4">
         <Campo etiqueta="Billetes de cobro rápido (separados por coma)">
           <input
@@ -539,7 +552,7 @@ function Caja({ p, set }: { p: Parametros; set: Setter }) {
                 checked={c.formasPago.includes(f.id)}
                 onChange={(e) => {
                   const nuevas = e.target.checked ? [...c.formasPago, f.id] : c.formasPago.filter((x) => x !== f.id);
-                  if (nuevas.length) set('caja', { formasPago: FORMAS_PAGO.map((x) => x.id).filter((x) => nuevas.includes(x)) });
+                  if (nuevas.some((x) => x !== 'FIADO')) set('caja', { formasPago: FORMAS_PAGO.map((x) => x.id).filter((x) => nuevas.includes(x)) });
                 }}
               />
               {f.nombre}
@@ -553,7 +566,7 @@ function Caja({ p, set }: { p: Parametros; set: Setter }) {
         </Campo>
         <label className="flex items-center gap-3 text-lg">
           <input type="checkbox" className="h-7 w-7" checked={c.venderSinStock} onChange={(e) => set('caja', { venderSinStock: e.target.checked })} />
-          Permitir vender productos sin stock registrado
+          Permitir vender productos sin existencia registrada
         </label>
         <Campo etiqueta="Imprimir siempre el recibo si la venta pasa de (0 = sin tope)">
           <input
@@ -636,7 +649,7 @@ function PantallaCaja({ editable }: { editable: boolean }) {
   };
 
   return (
-    <div className="grid gap-6 lg:grid-cols-2">
+    <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
       <div className="space-y-4">
         <div className="font-semibold">Aspecto de la grilla de productos (se guarda al cambiar)</div>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -713,7 +726,7 @@ export function AsistenteInicial({ onTerminar }: { onTerminar: () => void }) {
     try {
       const r = await put('/parametros', p);
       useParametros.getState().aplicar(normalizarParametros(r), true);
-      toast.ok('¡Listo! Ahora revise los datos de su sucursal (dirección y ' + p.regional.etiquetaFiscal + ').');
+      toast.ok('¡Listo! Ahora revise los datos de su tienda (dirección y ' + p.regional.etiquetaFiscal + ').');
       onTerminar();
     } catch (e: any) {
       toast.error(e.message);
@@ -771,7 +784,7 @@ export function AsistenteInicial({ onTerminar }: { onTerminar: () => void }) {
       )}
       {paso === 3 && (
         <div className="space-y-3">
-          <div className="text-lg">Así se verá el ticket. Puede cambiar todo esto después en Administración → Configuración del sistema.</div>
+          <div className="text-lg">Así se verá el recibo. Puede cambiar todo esto después en Administración → Configuración.</div>
           <VistaPreviaTicket p={p} />
         </div>
       )}

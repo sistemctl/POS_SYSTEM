@@ -34,6 +34,7 @@ const METODO_TEXTO: Record<string, string> = {
   TRANSFERENCIA: 'Transferencia',
   BILLETERA: 'Nequi / Daviplata',
   OTRO: 'Otro',
+  FIADO: 'Fiado',
 };
 
 @Injectable()
@@ -59,10 +60,10 @@ export class VentasService {
     tx: Tx,
     sucursalId: string,
     items: CrearVentaDto['items'],
-    porId: Map<string, { nombre: string }>,
+    porId: Map<string, { nombre: string; unidadesPorCaja: number | null }>,
   ) {
     const pedido = new Map<string, Decimal>();
-    for (const i of items) pedido.set(i.productoId, (pedido.get(i.productoId) ?? new Decimal(0)).plus(i.cantidad));
+    for (const i of items) pedido.set(i.productoId, (pedido.get(i.productoId) ?? new Decimal(0)).plus(new Decimal(i.cantidad).mul(i.porCaja ? (porId.get(i.productoId)?.unidadesPorCaja ?? 1) : 1)));
     const ids = [...pedido.keys()];
     const filas = await tx.movimientoInventario.groupBy({
       by: ['productoId'],
@@ -111,6 +112,12 @@ export class VentasService {
           include: { precios: { where: { sucursalId } } },
         });
         const porId = new Map(productos.map((p) => [p.id, p]));
+        /** Unidades que descuenta cada cantidad vendida: 1, o las que trae la caja */
+        const factorDe = (i: { productoId: string; porCaja?: boolean }) => (i.porCaja ? porId.get(i.productoId)!.unidadesPorCaja! : 1);
+        const precioLista = (i: { productoId: string; porCaja?: boolean }) => {
+          const p = porId.get(i.productoId)!;
+          return i.porCaja ? p.precioCaja!.toFixed(2) : CatalogoService.precioEn(p, sucursalId);
+        };
 
         const autorizaciones = dto.autorizacionIds ?? [];
         let supervisorPrecio: string | null = null;
@@ -123,7 +130,8 @@ export class VentasService {
           if (!p.pesable && !new Decimal(it.cantidad).isInteger()) {
             throw new BadRequestException(`"${p.nombre}" se vende por unidad`);
           }
-          const lista = CatalogoService.precioEn(p, sucursalId);
+          if (it.porCaja && !(p.unidadesPorCaja && p.precioCaja)) throw new BadRequestException(`"${p.nombre}" ya no se vende por caja. Quítelo y agréguelo otra vez`);
+          const lista = precioLista(it);
           if (!mismoMonto(lista, it.precioUnitario)) {
             supervisorPrecio ??= await this.auth.exigirPermiso(tx, user, PERMISOS.PRECIO_MODIFICAR, autorizaciones);
             cambiosPrecio.push({ productoId: p.id, nombre: p.nombre, precioLista: lista, precioVenta: it.precioUnitario });
@@ -144,6 +152,10 @@ export class VentasService {
         if (!params.caja.formasPago.length || dto.pagos.some((p) => !params.caja.formasPago.includes(p.metodo))) {
           throw new BadRequestException('Forma de pago no habilitada en la configuración');
         }
+        if (dto.pagos.some((p) => p.metodo === 'FIADO')) {
+          const cliente = dto.clienteId && (await tx.cliente.findUnique({ where: { id: dto.clienteId } }));
+          if (!cliente) throw new BadRequestException('Elija el cliente al que se le fía');
+        }
         if (!params.caja.venderSinStock) await this.verificarStock(tx, sucursalId, dto.items, porId);
 
         const promociones = await this.catalogo.promocionesVigentes(sucursalId, tx);
@@ -154,6 +166,7 @@ export class VentasService {
             precioUnitario: i.precioUnitario,
             tasaImpuesto: porId.get(i.productoId)!.tasaImpuesto.toString(),
             descuentoPorcentaje: i.descuentoPorcentaje,
+            porCaja: i.porCaja,
           })),
           { promociones, decimales },
         );
@@ -207,15 +220,17 @@ export class VentasService {
             detalles: {
               create: calc.lineas.map((l, idx) => {
                 const p = porId.get(l.productoId)!;
+                const factor = factorDe(dto.items[idx]);
                 return {
                   id: newId(),
                   productoId: l.productoId,
                   descripcion: p.nombre,
                   unidad: p.unidad,
                   cantidad: l.cantidad,
+                  factor,
                   precioUnitario: l.precioUnitario,
-                  precioLista: CatalogoService.precioEn(p, sucursalId),
-                  costoUnitario: p.costo,
+                  precioLista: precioLista(dto.items[idx]),
+                  costoUnitario: p.costo.mul(factor),
                   descuentoPromocion: l.descuentoPromocion,
                   descuentoManual: l.descuentoManual,
                   baseImponible: l.baseImponible,
@@ -238,14 +253,14 @@ export class VentasService {
         });
 
         // Inventario (ledger): salida por venta
-        for (const l of calc.lineas) {
+        for (const [idx, l] of calc.lineas.entries()) {
           const mov = await tx.movimientoInventario.create({
             data: {
               id: newId(),
               sucursalId,
               productoId: l.productoId,
               tipo: 'VENTA',
-              cantidad: new Decimal(l.cantidad).negated().toFixed(3),
+              cantidad: new Decimal(l.cantidad).mul(factorDe(dto.items[idx])).negated().toFixed(3),
               costoUnitario: porId.get(l.productoId)!.costo,
               referenciaId: dto.id,
               usuarioId: user.sub,
@@ -299,6 +314,8 @@ export class VentasService {
   /** La venta ya está registrada: si algo falla al consultarlo, se imprime como siempre. */
   private async imprimeRecibo(ventaId: string, total: Prisma.Decimal): Promise<boolean> {
     try {
+      // Lo fiado siempre lleva recibo: es el soporte de la deuda
+      if (await this.prisma.ventaPago.count({ where: { ventaId, metodo: 'FIADO' } })) return true;
       const detalles = await this.prisma.ventaDetalle.findMany({ where: { ventaId }, select: { productoId: true } });
       const productos = await this.prisma.producto.findMany({
         where: { id: { in: [...new Set(detalles.map((d) => d.productoId))] } },
@@ -335,8 +352,8 @@ export class VentasService {
             sucursalId: v.sucursalId,
             productoId: d.productoId,
             tipo: 'ANULACION',
-            cantidad: d.cantidad,
-            costoUnitario: d.costoUnitario,
+            cantidad: d.cantidad.mul(d.factor),
+            costoUnitario: d.costoUnitario.div(d.factor),
             referenciaId: v.id,
             usuarioId: user.sub,
           },
@@ -355,7 +372,7 @@ export class VentasService {
   async ticket(id: string, reimpresion = false): Promise<TicketData> {
     const v = await this.prisma.venta.findUnique({
       where: { id },
-      include: { detalles: true, pagos: true },
+      include: { detalles: true, pagos: true, cliente: { select: { nombre: true } } },
     });
     if (!v) throw new NotFoundException('Venta no encontrada');
     const [sucursal, caja, cajero] = await Promise.all([
@@ -403,9 +420,10 @@ export class VentasService {
       numero: v.numeroCompleto,
       fecha: v.fecha.toISOString(),
       items: v.detalles.map((d) => ({
-        nombre: d.descripcion,
-        cantidad: d.unidad === 'UND' ? d.cantidad.toFixed(0) : d.cantidad.toFixed(3),
-        unidad: d.unidad,
+        // «CAJA x36» va adelante: los nombres largos se cortan al final del renglón
+        nombre: d.factor > 1 ? `CAJA x${d.factor} ${d.descripcion}` : d.descripcion,
+        cantidad: d.unidad === 'UND' || d.factor > 1 ? d.cantidad.toFixed(0) : d.cantidad.toFixed(3),
+        unidad: d.factor > 1 ? 'UND' : d.unidad,
         precioUnitario: m(d.precioUnitario),
         total: m(d.total),
         descuento: m(d.descuentoPromocion.plus(d.descuentoManual)),
@@ -414,7 +432,7 @@ export class VentasService {
       impuesto: m(v.impuesto),
       descuento: m(v.descuento),
       total: m(v.total),
-      pagos: v.pagos.map((p) => ({ metodo: METODO_TEXTO[p.metodo] ?? p.metodo, monto: m(p.monto) })),
+      pagos: v.pagos.map((p) => ({ metodo: p.metodo === 'FIADO' && v.cliente ? `Fiado: ${v.cliente.nombre}` : (METODO_TEXTO[p.metodo] ?? p.metodo), monto: m(p.monto) })),
       vuelto: m(v.vuelto),
       pie: sucursal?.pieTicket || params.ticket.pie || null,
       anulada: v.estado === 'ANULADA',

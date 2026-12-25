@@ -17,6 +17,7 @@ const ventaSchema = z.object({
         cantidad: decimalPositivo,
         precioUnitario: decimalNoNegativo,
         descuentoPorcentaje: decimalNoNegativo.optional(),
+        porCaja: z.boolean().optional(),
       }),
     )
     .min(1)
@@ -24,7 +25,7 @@ const ventaSchema = z.object({
   pagos: z
     .array(
       z.object({
-        metodo: z.enum(['EFECTIVO', 'TARJETA', 'TRANSFERENCIA', 'BILLETERA', 'OTRO']),
+        metodo: z.enum(['EFECTIVO', 'TARJETA', 'TRANSFERENCIA', 'BILLETERA', 'OTRO', 'FIADO']),
         monto: decimalPositivo,
         referencia: z.string().max(100).nullable().optional(),
       }),

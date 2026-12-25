@@ -1,5 +1,5 @@
 import type { MetodoPago } from '@pos/shared';
-import { IconoBillete, IconoBilletera, IconoCelular, IconoTarjeta, IconoTransferencia, type Icono } from '../components/iconos';
+import { IconoBillete, IconoBilletera, IconoCelular, IconoPersonas, IconoTarjeta, IconoTransferencia, type Icono } from '../components/iconos';
 
 /** Formas de pago con el nombre que entiende el cajero y su icono en la pantalla de cobro. */
 export const METODOS_PAGO: { id: MetodoPago; nombre: string; icono: Icono }[] = [
@@ -8,6 +8,7 @@ export const METODOS_PAGO: { id: MetodoPago; nombre: string; icono: Icono }[] = 
   { id: 'BILLETERA', nombre: 'Nequi / Daviplata', icono: IconoCelular },
   { id: 'TRANSFERENCIA', nombre: 'Transferencia', icono: IconoTransferencia },
   { id: 'OTRO', nombre: 'Otro', icono: IconoBilletera },
+  { id: 'FIADO', nombre: 'Fiado', icono: IconoPersonas },
 ];
 
 /** "EFECTIVO" → "Efectivo". Si llega algo desconocido se muestra tal cual. */

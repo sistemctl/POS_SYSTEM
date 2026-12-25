@@ -6,3 +6,5 @@ export * from './ids';
 export * from './parametros';
 export * from './peso';
 export * from './recibo';
+export * from './costos';
+export * from './cajas';

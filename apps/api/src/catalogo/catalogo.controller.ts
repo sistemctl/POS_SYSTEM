@@ -44,6 +44,10 @@ const productoSchema = z.object({
   favorito: z.boolean().optional(),
   imprimirRecibo: z.boolean().optional(),
   activo: z.boolean().optional(),
+  /** null = solo por unidad; sin valor = se conserva */
+  unidadesPorCaja: z.number().int().min(2, 'La caja debe traer al menos 2 unidades').max(10_000).nullable().optional(),
+  precioCaja: decimalNoNegativo.nullable().optional(),
+  codigoCaja: z.string().trim().max(50).nullable().optional(),
   codigos: z.array(z.string().max(50)).default([]),
   preciosSucursal: z.array(z.object({ sucursalId: z.string().uuid(), precio: decimalNoNegativo })).optional(),
 });

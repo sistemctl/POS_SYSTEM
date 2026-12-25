@@ -117,7 +117,7 @@ export default function Configuracion() {
         <section className="space-y-3 rounded-xl border bg-white p-5">
           <h2 className="text-xl font-bold">Caja de este equipo</h2>
           {!health?.sucursalId ? (
-            <p className="text-slate-600">Este servidor no tiene sucursal: el equipo se usará solo para administración.</p>
+            <p className="text-slate-600">Este servidor no tiene tienda: el equipo se usará solo para administración.</p>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
               <Boton variante={cajaId === null ? 'neutro' : 'secundario'} className="h-20" onClick={() => setCajaId(null)}>
@@ -141,7 +141,7 @@ export default function Configuracion() {
             {administrado && (
               <div className="rounded-xl border-2 border-sky-300 bg-sky-50 p-3 text-sky-900">
                 La impresora, la balanza y el escáner de esta caja se configuran desde la web:{' '}
-                <b>Administración → Sucursales y cajas → {cfg.cajaNombre ?? 'esta caja'}</b>. Los cambios llegan solos en
+                <b>Administración → Tiendas y cajas → {cfg.cajaNombre ?? 'esta caja'}</b>. Los cambios llegan solos en
                 unos 2 minutos (o al reiniciar la caja).
               </div>
             )}

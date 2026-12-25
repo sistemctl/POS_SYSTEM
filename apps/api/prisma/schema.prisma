@@ -145,6 +145,11 @@ model Producto {
   favorito     Boolean   @default(false)
   /// false = si la venta solo lleva productos así, la caja no imprime el recibo sola
   imprimirRecibo Boolean @default(true)
+  /// Con valor (2 o más) también se vende por caja. Existencia, costo y mínimo siempre van por unidad.
+  unidadesPorCaja Int?
+  precioCaja   Decimal?  @db.Decimal(12, 2)
+  /// Código de barras de la caja completa
+  codigoCaja   String?
   activo       Boolean   @default(true)
   createdAt    DateTime  @default(now())
   updatedAt    DateTime  @updatedAt
@@ -225,6 +230,7 @@ model Cliente {
   updatedAt       DateTime @updatedAt
 
   ventas Venta[]
+  abonos Abono[]
 
   @@index([numeroDocumento])
 }
@@ -307,6 +313,7 @@ model Venta {
   @@unique([serie, numero])
   @@index([sucursalId, fecha])
   @@index([turnoId])
+  @@index([clienteId])
 }
 
 model VentaDetalle {
@@ -316,6 +323,8 @@ model VentaDetalle {
   descripcion        String
   unidad             String
   cantidad           Decimal @db.Decimal(12, 3)
+  /// Unidades que lleva cada cantidad: 1 = por unidad, 36 = una caja de 36. Precio y costo son de lo vendido (la caja).
+  factor             Int     @default(1)
   precioUnitario     Decimal @db.Decimal(12, 2)
   /// Precio de catálogo al momento de la venta (para auditar cambios de precio)
   precioLista        Decimal @db.Decimal(12, 2)
@@ -336,7 +345,7 @@ model VentaDetalle {
 model VentaPago {
   id         String  @id @db.Uuid
   ventaId    String  @db.Uuid
-  /// EFECTIVO | TARJETA | TRANSFERENCIA | BILLETERA | OTRO
+  /// EFECTIVO | TARJETA | TRANSFERENCIA | BILLETERA | OTRO | FIADO
   metodo     String
   monto      Decimal @db.Decimal(12, 2)
   referencia String?
@@ -508,4 +517,39 @@ model AjusteRemoto {
 
   @@index([updatedAt, id])
   @@index([sucursalId, productoId])
+}
+
+/// Gastos del negocio que no son mercancía (arriendo, servicios, sueldos…). Solo se registran en el central.
+model Gasto {
+  id          String    @id @db.Uuid
+  fecha       DateTime  @db.Date
+  categoria   String
+  descripcion String?
+  monto       Decimal   @db.Decimal(12, 2)
+  /// null = de todo el negocio
+  sucursalId  String?   @db.Uuid
+  usuarioId   String    @db.Uuid
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  deletedAt   DateTime?
+
+  @@index([fecha])
+}
+
+/// Pago de un cliente a su deuda. La deuda es lo fiado en ventas vigentes menos los abonos sin anular.
+model Abono {
+  id           String    @id @db.Uuid
+  sucursalId   String    @db.Uuid
+  turnoId      String    @db.Uuid
+  clienteId    String    @db.Uuid
+  metodo       String
+  monto        Decimal   @db.Decimal(12, 2)
+  usuarioId    String    @db.Uuid
+  creadoEn     DateTime  @default(now())
+  anuladoEn    DateTime?
+  anuladoPorId String?   @db.Uuid
+
+  cliente Cliente @relation(fields: [clienteId], references: [id])
+
+  @@index([clienteId])
 }

@@ -1,8 +1,11 @@
-import { Fragment, useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { descargar, get } from "../lib/api";
 import { cantidad as fmtCantidad, dinero } from "../lib/config";
 import { Boton, Campo, EncabezadoPagina, filaDeslizable, Indicador, inputCls, toast, Vacio } from '../components/ui';
 import { IconoDescargar } from '../components/iconos';
+import { BotonRapido } from '../components/Periodo';
+import { rangosRapidos } from '../lib/fechas';
 
 /** Margen por debajo de este % se marca como bajo */
 const MARGEN_BAJO = 15;
@@ -110,32 +113,19 @@ const ORDENES: { campo: Orden; asc: boolean; t: string }[] = [
   { campo: "producto", asc: true, t: "Nombre (A-Z)" },
 ];
 
-/** Atajos de periodo según el modo */
-function atajos(modo: Modo) {
+/** Los mismos atajos que en Ventas. Los días sueltos se ven día a día; los meses completos, por mes. */
+function atajos(): { t: string; modo: Modo; desde: string; hasta: string }[] {
   const hoy = new Date();
-  if (modo === "dia") {
-    const dia = (delta: number) =>
-      diaIso(
-        new Date(hoy.getFullYear(), hoy.getMonth(), hoy.getDate() + delta),
-      );
-    return [
-      { t: "Hoy", desde: dia(0), hasta: dia(0) },
-      { t: "Ayer", desde: dia(-1), hasta: dia(-1) },
-      { t: "Últimos 7 días", desde: dia(-6), hasta: dia(0) },
-      {
-        t: "Este mes día a día",
-        desde: diaIso(new Date(hoy.getFullYear(), hoy.getMonth(), 1)),
-        hasta: dia(0),
-      },
-    ];
-  }
   const mes = (delta: number) =>
     mesIso(new Date(hoy.getFullYear(), hoy.getMonth() + delta, 1));
   return [
-    { t: "Este mes", desde: mes(0), hasta: mes(0) },
-    { t: "Mes pasado", desde: mes(-1), hasta: mes(-1) },
-    { t: "Últimos 3 meses", desde: mes(-2), hasta: mes(0) },
-    { t: "Este año", desde: `${hoy.getFullYear()}-01`, hasta: mes(0) },
+    ...rangosRapidos()
+      .slice(0, 3)
+      .map((a) => ({ ...a, modo: "dia" as Modo })),
+    { t: "Este mes", modo: "mes", desde: mes(0), hasta: mes(0) },
+    { t: "Mes pasado", modo: "mes", desde: mes(-1), hasta: mes(-1) },
+    { t: "Últimos 3 meses", modo: "mes", desde: mes(-2), hasta: mes(0) },
+    { t: "Este año", modo: "mes", desde: `${hoy.getFullYear()}-01`, hasta: mes(0) },
   ];
 }
 
@@ -304,8 +294,11 @@ function TarjetaProducto({
 }
 
 export default function Margenes() {
-  const [modo, setModo] = useState<Modo>("mes");
-  const inicial = atajos("mes")[0];
+  const [q] = useSearchParams();
+  const [inicial] = useState(
+    () => atajos().find((a) => a.t === (q.get("periodo") === "hoy" ? "Hoy" : "Este mes"))!,
+  );
+  const [modo, setModo] = useState<Modo>(inicial.modo);
   const [desde, setDesde] = useState(inicial.desde);
   const [hasta, setHasta] = useState(inicial.hasta);
   const [sucursalId, setSucursalId] = useState("");
@@ -316,7 +309,9 @@ export default function Margenes() {
   // Filtros sobre el resultado (no vuelven a consultar)
   const [buscar, setBuscar] = useState("");
   const [categoria, setCategoria] = useState("*");
-  const [estado, setEstado] = useState<Estado>("todos");
+  const [estado, setEstado] = useState<Estado>(
+    q.get("ver") === "perdida" ? "perdida" : "todos",
+  );
   const [orden, setOrden] = useState<{ campo: Orden; asc: boolean }>({
     campo: "ganancia",
     asc: false,
@@ -330,18 +325,23 @@ export default function Margenes() {
     hasta: string;
     sucursalId: string;
   } | null>(null);
-  const cargar = (d = desde, h = hasta) => {
+  /** Descarta respuestas atrasadas si se cambia el periodo muy rápido */
+  const consulta = useRef(0);
+  const cargar = (d = desde, h = hasta, s = sucursalId) => {
+    if (d > h) [d, h] = [h, d];
+    setDesde(d);
+    setHasta(h);
     setCargando(true);
-    const s = sucursalId;
+    const n = ++consulta.current;
     get<Respuesta>(`/reportes/margen?desde=${d}&hasta=${h}&sucursalId=${s}`)
       .then((x) => {
+        if (n !== consulta.current) return;
         setR(x);
         setConsultado({ desde: d, hasta: h, sucursalId: s });
         setAbierto(null);
-        setVerPeriodo(false);
       })
       .catch((e) => toast.error(e.message))
-      .finally(() => setCargando(false));
+      .finally(() => n === consulta.current && setCargando(false));
   };
   useEffect(() => {
     cargar();
@@ -462,8 +462,6 @@ export default function Margenes() {
     const d = m === "dia" ? `${desde.slice(0, 7)}-01` : desde.slice(0, 7);
     const h = m === "dia" ? finDeMes(hasta.slice(0, 7)) : hasta.slice(0, 7);
     setModo(m);
-    setDesde(d);
-    setHasta(h);
     cargar(d, h);
   };
 
@@ -515,7 +513,7 @@ export default function Margenes() {
   return (
     <div className="space-y-4">
       {/* Periodo y sucursal: consultan al servidor */}
-      <EncabezadoPagina titulo="Margen de ganancia" ayuda="Precio de venta, costo y ganancia de cada producto vendido en el periodo">
+      <EncabezadoPagina titulo="Ganancias" ayuda="Cuánto se ganó: venta sin impuesto menos el costo de cada producto">
         <Campo etiqueta="Ver">
           <div className="flex h-12 overflow-hidden rounded-lg border border-slate-300">
             {(
@@ -549,7 +547,7 @@ export default function Margenes() {
               type={modo === "dia" ? "date" : "month"}
               className={inputCls}
               value={desde}
-              onChange={(e) => e.target.value && setDesde(e.target.value)}
+              onChange={(e) => e.target.value && cargar(e.target.value, hasta)}
             />
           </Campo>
           <Campo etiqueta={modo === "dia" ? "Hasta (día)" : "Hasta (mes)"}>
@@ -557,45 +555,51 @@ export default function Margenes() {
               type={modo === "dia" ? "date" : "month"}
               className={inputCls}
               value={hasta}
-              onChange={(e) => e.target.value && setHasta(e.target.value)}
+              onChange={(e) => e.target.value && cargar(desde, e.target.value)}
             />
           </Campo>
-          <Campo etiqueta="Sucursal">
+          {sucursales.length > 1 && <Campo etiqueta="Tienda">
             <select
               className={inputCls}
               value={sucursalId}
-              onChange={(e) => setSucursalId(e.target.value)}
+              onChange={(e) => {
+                setSucursalId(e.target.value);
+                cargar(desde, hasta, e.target.value);
+              }}
             >
-              <option value="">Todas / la mía</option>
+              <option value="">Todas</option>
               {sucursales.map((s) => (
                 <option key={s.id} value={s.id}>
                   {s.nombre}
                 </option>
               ))}
             </select>
-          </Campo>
-          <Boton variante="primario" onClick={() => cargar()} disabled={cargando}>
-            {cargando ? "Consultando…" : "Consultar"}
-          </Boton>
+          </Campo>}
         </div>
       </EncabezadoPagina>
       <div className={filaDeslizable}>
-        {atajos(modo).map((a) => {
-          const activo = a.desde === desde && a.hasta === hasta;
+        {atajos().map((a) => {
+          // «Este mes» sigue marcado al verlo día a día
+          const activo =
+            a.modo === modo
+              ? a.desde === desde && a.hasta === hasta
+              : a.modo === "mes" &&
+                desde === `${a.desde}-01` &&
+                hasta === finDeMes(a.hasta);
           return (
-            <button
+            <BotonRapido
               key={a.t}
-              className={`min-h-10 max-md:min-h-11 rounded-lg border px-4 ${activo ? "border-marca-600 bg-marca-50 font-semibold text-marca-800" : "border-slate-300 bg-white hover:bg-slate-50"}`}
+              activo={activo}
               onClick={() => {
-                setDesde(a.desde);
-                setHasta(a.hasta);
+                setModo(a.modo);
                 cargar(a.desde, a.hasta);
               }}
             >
               {a.t}
-            </button>
+            </BotonRapido>
           );
         })}
+        {cargando && <span className="self-center whitespace-nowrap text-sm text-slate-500">Consultando…</span>}
       </div>
 
       {r && (
@@ -735,7 +739,7 @@ export default function Margenes() {
           {/* Filtros sobre la tabla */}
           <div className="flex flex-wrap items-end gap-3 rounded-xl border bg-white p-4">
             <div className="max-md:w-full">
-              <Campo etiqueta="Buscar producto o SKU">
+              <Campo etiqueta="Buscar producto o código">
                 <input
                   className={`${inputCls} w-full md:w-72`}
                   placeholder="Ej. arroz"

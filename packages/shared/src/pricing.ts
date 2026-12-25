@@ -38,6 +38,8 @@ export interface ItemInput {
   tasaImpuesto: Numeric;
   /** Descuento manual en % sobre la línea (requiere permiso) */
   descuentoPorcentaje?: Numeric;
+  /** Caja completa: ya tiene su propio precio, no recibe promociones de la unidad */
+  porCaja?: boolean;
 }
 
 export interface LineaCalculada {
@@ -150,7 +152,7 @@ export function calcularVenta(items: ItemInput[], opciones: OpcionesCalculo = {}
     let mejorPromo: PromocionInput | null = null;
     let descPromo = ZERO;
     for (const p of promos) {
-      if (!p.productoIds.includes(item.productoId)) continue;
+      if (item.porCaja || !p.productoIds.includes(item.productoId)) continue;
       const d = descuentoPromocion(p, cantidad, precio, dec);
       if (d.gt(descPromo)) {
         descPromo = d;
@@ -204,7 +206,7 @@ export function calcularVenta(items: ItemInput[], opciones: OpcionesCalculo = {}
   };
 }
 
-export type MetodoPago = 'EFECTIVO' | 'TARJETA' | 'TRANSFERENCIA' | 'BILLETERA' | 'OTRO';
+export type MetodoPago = 'EFECTIVO' | 'TARJETA' | 'TRANSFERENCIA' | 'BILLETERA' | 'OTRO' | 'FIADO';
 
 export interface PagoInput {
   metodo: MetodoPago;

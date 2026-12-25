@@ -1,4 +1,5 @@
 import { BadRequestException, Body, Controller, ForbiddenException, Get, Injectable, Module, Post, Query, Res } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import ExcelJS from 'exceljs';
 import { z } from 'zod';
 import { PERMISOS } from '@pos/shared';
@@ -35,6 +36,12 @@ function periodoTexto(p: string) {
 /** Zona horaria del servidor (p. ej. America/Bogota), la misma con la que se interpretan los filtros desde/hasta */
 const ZONA_LOCAL = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
 
+/**
+ * Las fechas se guardan en UTC sin zona. Sin esta conversión, PostgreSQL compara usando la zona horaria
+ * de su propia configuración y el día del informe empieza a otra hora.
+ */
+const utc = (d: Date) => Prisma.sql`(${d}::timestamptz AT TIME ZONE 'UTC')`;
+
 /** Convierte Decimal/BigInt de consultas SQL a tipos serializables */
 function limpiar<T extends Record<string, any>>(filas: T[]) {
   return filas.map((f) =>
@@ -59,7 +66,7 @@ class ReportesService {
              SUM(v.impuesto) AS impuesto,
              ROUND(AVG(v.total), 2) AS "ticketPromedio"
       FROM "Venta" v
-      WHERE v.estado = 'COMPLETADA' AND v.fecha BETWEEN ${desde} AND ${hasta}
+      WHERE v.estado = 'COMPLETADA' AND v.fecha BETWEEN ${utc(desde)} AND ${utc(hasta)}
         AND (${sucursalId}::uuid IS NULL OR v."sucursalId" = ${sucursalId}::uuid)
       GROUP BY 1 ORDER BY 1`);
   }
@@ -69,7 +76,7 @@ class ReportesService {
       SELECT u.nombre AS cajero, COUNT(*) AS tickets, SUM(v.total) AS total,
              SUM(CASE WHEN v.estado = 'ANULADA' THEN 1 ELSE 0 END) AS anuladas
       FROM "Venta" v JOIN "Usuario" u ON u.id = v."usuarioId"
-      WHERE v.fecha BETWEEN ${desde} AND ${hasta}
+      WHERE v.fecha BETWEEN ${utc(desde)} AND ${utc(hasta)}
         AND (${sucursalId}::uuid IS NULL OR v."sucursalId" = ${sucursalId}::uuid)
       GROUP BY u.nombre ORDER BY total DESC`);
   }
@@ -78,16 +85,16 @@ class ReportesService {
     return limpiar(await this.prisma.$queryRaw<any[]>`
       SELECT s.nombre AS sucursal, c.nombre AS caja, COUNT(*) AS tickets, SUM(v.total) AS total
       FROM "Venta" v JOIN "Caja" c ON c.id = v."cajaId" JOIN "Sucursal" s ON s.id = v."sucursalId"
-      WHERE v.estado = 'COMPLETADA' AND v.fecha BETWEEN ${desde} AND ${hasta}
+      WHERE v.estado = 'COMPLETADA' AND v.fecha BETWEEN ${utc(desde)} AND ${utc(hasta)}
         AND (${sucursalId}::uuid IS NULL OR v."sucursalId" = ${sucursalId}::uuid)
       GROUP BY s.nombre, c.nombre ORDER BY s.nombre, c.nombre`);
   }
 
-  /** Ventas por producto con margen (precio sin impuesto - costo) */
+  /** Ventas por producto con margen (precio sin impuesto - costo). Con el nombre actual: si se renombró, sale una sola vez. */
   async porProducto({ sucursalId, desde, hasta }: Rango) {
     return limpiar(await this.prisma.$queryRaw<any[]>`
-      SELECT d."productoId", d.descripcion AS producto,
-             SUM(d.cantidad) AS cantidad,
+      SELECT d."productoId", COALESCE(MAX(p.nombre), MAX(d.descripcion)) AS producto, d.unidad,
+             SUM(d.cantidad * d.factor) AS cantidad,
              SUM(d.total) AS total,
              SUM(d."baseImponible") AS "ventaNeta",
              SUM(d."costoUnitario" * d.cantidad) AS costo,
@@ -96,9 +103,10 @@ class ReportesService {
                   THEN ROUND((SUM(d."baseImponible") - SUM(d."costoUnitario" * d.cantidad)) / SUM(d."baseImponible") * 100, 2)
                   ELSE 0 END AS "margenPorcentaje"
       FROM "VentaDetalle" d JOIN "Venta" v ON v.id = d."ventaId"
-      WHERE v.estado = 'COMPLETADA' AND v.fecha BETWEEN ${desde} AND ${hasta}
+      LEFT JOIN "Producto" p ON p.id = d."productoId"
+      WHERE v.estado = 'COMPLETADA' AND v.fecha BETWEEN ${utc(desde)} AND ${utc(hasta)}
         AND (${sucursalId}::uuid IS NULL OR v."sucursalId" = ${sucursalId}::uuid)
-      GROUP BY d."productoId", d.descripcion
+      GROUP BY d."productoId", d.unidad
       ORDER BY total DESC
       LIMIT 500`);
   }
@@ -114,13 +122,13 @@ class ReportesService {
       SELECT d."productoId" AS id,
              MAX(d.descripcion) AS producto,
              to_char(date_trunc(${trunc}, (v.fecha AT TIME ZONE 'UTC') AT TIME ZONE ${ZONA_LOCAL}), ${formato}) AS periodo,
-             SUM(d.cantidad) AS cantidad,
-             SUM(CASE WHEN d."costoUnitario" > 0 THEN d.cantidad ELSE 0 END) AS "cantidadConCosto",
+             SUM(d.cantidad * d.factor) AS cantidad,
+             SUM(CASE WHEN d."costoUnitario" > 0 THEN d.cantidad * d.factor ELSE 0 END) AS "cantidadConCosto",
              SUM(d."baseImponible") AS venta,
              SUM(CASE WHEN d."costoUnitario" > 0 THEN d."baseImponible" ELSE 0 END) AS "ventaConCosto",
              SUM(d."costoUnitario" * d.cantidad) AS costo
       FROM "VentaDetalle" d JOIN "Venta" v ON v.id = d."ventaId"
-      WHERE v.estado = 'COMPLETADA' AND v.fecha BETWEEN ${desde} AND ${hasta}
+      WHERE v.estado = 'COMPLETADA' AND v.fecha BETWEEN ${utc(desde)} AND ${utc(hasta)}
         AND (${sucursalId}::uuid IS NULL OR v."sucursalId" = ${sucursalId}::uuid)
       GROUP BY d."productoId", periodo
       ORDER BY periodo`;
@@ -346,7 +354,7 @@ class ReportesService {
       SELECT p.metodo, COUNT(*) AS cantidad,
              SUM(CASE WHEN p.metodo = 'EFECTIVO' THEN p.monto - v.vuelto ELSE p.monto END) AS total
       FROM "VentaPago" p JOIN "Venta" v ON v.id = p."ventaId"
-      WHERE v.estado = 'COMPLETADA' AND v.fecha BETWEEN ${desde} AND ${hasta}
+      WHERE v.estado = 'COMPLETADA' AND v.fecha BETWEEN ${utc(desde)} AND ${utc(hasta)}
         AND (${sucursalId}::uuid IS NULL OR v."sucursalId" = ${sucursalId}::uuid)
       GROUP BY p.metodo ORDER BY total DESC`);
   }

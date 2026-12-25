@@ -8,6 +8,7 @@ import { usePermiso } from '../store/sesion';
 import { Boton, Campo, EncabezadoPagina, Etiqueta, inputCls, toast } from '../components/ui';
 import { IconoCamara } from '../components/iconos';
 import { useModoServidor } from './AdminLayout';
+import { CAJA_VACIA, CamposCaja, revisarCaja } from '../components/Cajas';
 
 interface Cargado {
   id: string;
@@ -66,6 +67,9 @@ export default function AltaRapida() {
     pesable: false,
     unidadPeso: 'KG' as 'KG' | 'LB',
     favorito: false,
+    porCaja: false,
+    caja: CAJA_VACIA,
+    codigoEsCaja: true,
   });
   const [guardando, setGuardando] = useState(false);
   const [sesion, setSesion] = useState<Cargado[]>([]);
@@ -115,7 +119,7 @@ export default function AltaRapida() {
       if (e instanceof ApiError && e.status === 404) {
         if (/^2\d{12}$/.test(cod)) toast.info('Parece una etiqueta de balanza: los productos pesados se registran con su PLU, no con este código.');
         setNuevo(cod);
-        setForm((f) => ({ ...f, nombre: '', precio: '', pesable: false, favorito: false }));
+        setForm((f) => ({ ...f, nombre: '', precio: '', pesable: false, favorito: false, porCaja: false, caja: CAJA_VACIA, codigoEsCaja: true }));
         pitido(true);
         setTimeout(() => refNombre.current?.focus(), 50);
       } else {
@@ -134,6 +138,9 @@ export default function AltaRapida() {
     if (!form.nombre.trim()) return toast.error('Escriba el nombre');
     if (!precio || isNaN(Number(precio)) || Number(precio) < 0) return toast.error('Precio inválido');
     const imp = impuestos.find((i) => i.codigo === form.impuestoCodigo) ?? impuestos[0];
+    const caja = nuevo && form.porCaja ? revisarCaja(form.caja, form.nombre, precio) : null;
+    if (nuevo && form.porCaja && !caja) return;
+    const deCaja = !!caja && form.codigoEsCaja;
     setGuardando(true);
     try {
       localStorage.setItem(ULTIMO_KEY, JSON.stringify({ categoriaId: form.categoriaId, impuestoCodigo: form.impuestoCodigo }));
@@ -152,7 +159,8 @@ export default function AltaRapida() {
         setSesion((s) => [{ id: r.id, codigo: existente.codigos[0]?.codigo ?? existente.sku, nombre: r.nombre, precio, accion: 'actualizado' as const }, ...s.filter((x) => x.id !== r.id)]);
       } else if (nuevo) {
         const r = await post('/catalogo/productos', {
-          sku: nuevo,
+          ...(caja && { ...caja, codigoCaja: deCaja ? nuevo : null }),
+          sku: deCaja ? '' : nuevo,
           nombre: form.nombre.trim(),
           categoriaId: form.categoriaId || null,
           unidad: form.pesable ? form.unidadPeso : 'UND',
@@ -161,7 +169,7 @@ export default function AltaRapida() {
           tasaImpuesto: String(imp.tasa),
           impuestoCodigo: imp.codigo,
           favorito: form.favorito,
-          codigos: [nuevo],
+          codigos: deCaja ? [] : [nuevo],
         });
         setSesion((s) => [{ id: r.id, codigo: nuevo, nombre: r.nombre, precio, accion: 'creado' as const }, ...s]);
       }
@@ -283,9 +291,26 @@ export default function AltaRapida() {
             </Campo>
             {nuevo && (
               <label className="flex items-center gap-3 text-lg">
-                <input type="checkbox" className="h-7 w-7" checked={form.pesable} onChange={(e) => setForm({ ...form, pesable: e.target.checked })} />
+                <input type="checkbox" className="h-7 w-7" checked={form.pesable} onChange={(e) => setForm({ ...form, pesable: e.target.checked, porCaja: false })} />
                 Se vende por peso
               </label>
+            )}
+            {nuevo && (
+              <label className="flex items-center gap-3 text-lg">
+                <input type="checkbox" className="h-7 w-7" checked={form.porCaja} onChange={(e) => setForm({ ...form, porCaja: e.target.checked, pesable: false })} />
+                Se vende por caja y por unidad
+              </label>
+            )}
+            {nuevo && form.porCaja && (
+              <div className="space-y-3 md:col-span-2">
+                <CamposCaja sinCodigo valor={form.caja} onChange={(caja) => setForm({ ...form, caja })} precio={form.precio} onPrecio={(precio) => setForm({ ...form, precio })} />
+                <Campo etiqueta="El código escaneado es de">
+                  <select className={inputCls} value={form.codigoEsCaja ? 'CAJA' : 'UNIDAD'} onChange={(e) => setForm({ ...form, codigoEsCaja: e.target.value === 'CAJA' })}>
+                    <option value="CAJA">La caja completa</option>
+                    <option value="UNIDAD">Una unidad</option>
+                  </select>
+                </Campo>
+              </div>
             )}
             {nuevo && form.pesable && (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">

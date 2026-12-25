@@ -1,4 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { estadoCosto, newId } from '@pos/shared';
 import type { HeartbeatDto, SyncEvento, SyncPullResponse, SyncPushResponse } from '@pos/shared';
 import { PrismaService, Tx } from '../prisma/prisma.service';
 import { CursorPull, LIMITE_PULL, TABLAS_MAESTRAS } from './tablas-maestras';
@@ -33,6 +34,28 @@ export class SyncCentralService {
     return { aceptados, rechazados };
   }
 
+  /**
+   * El costo de la última mercancía recibida pasa a ser el del producto (con él se calculan las ganancias).
+   * Si no es creíble para su precio (p. ej. el de la caja completa) no se toca: se corrige a mano.
+   */
+  private async actualizarCosto(tx: Tx, sucursalId: string, m: { productoId: string; costoUnitario: string; usuarioId: string; id: string }) {
+    const p = await tx.producto.findUnique({ where: { id: m.productoId }, select: { nombre: true, costo: true, precio: true } });
+    if (!p || p.costo.equals(m.costoUnitario) || estadoCosto(m.costoUnitario, p.precio.toString()) !== 'ok') return;
+    await tx.producto.update({ where: { id: m.productoId }, data: { costo: m.costoUnitario } });
+    await tx.auditoria.create({
+      data: {
+        id: newId(),
+        sucursalId,
+        usuarioId: m.usuarioId,
+        accion: 'producto.costos',
+        entidad: 'producto',
+        entidadId: m.productoId,
+        motivo: 'Costo de la mercancía recibida',
+        detalle: { items: [{ productoId: m.productoId, nombre: p.nombre, antes: p.costo.toString(), despues: String(m.costoUnitario) }] },
+      },
+    });
+  }
+
   private async aplicar(tx: Tx, sucursalId: string, ev: SyncEvento) {
     const p = ev.payload as any;
     // Una tienda solo puede escribir datos de su propia sucursal
@@ -42,6 +65,10 @@ export class SyncCentralService {
     switch (ev.entidad) {
       case 'cliente': {
         await tx.cliente.upsert({ where: { id: p.id }, create: p, update: p });
+        break;
+      }
+      case 'abono': {
+        await tx.abono.upsert({ where: { id: p.id }, create: p, update: p });
         break;
       }
       case 'turno_caja': {
@@ -54,6 +81,7 @@ export class SyncCentralService {
       }
       case 'movimiento_inventario': {
         await tx.movimientoInventario.upsert({ where: { id: p.id }, create: p, update: p });
+        if (p.tipo === 'COMPRA' && Number(p.costoUnitario) > 0) await this.actualizarCosto(tx, sucursalId, p);
         break;
       }
       case 'auditoria': {

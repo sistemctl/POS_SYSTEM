@@ -17,6 +17,8 @@ export interface ResultadoCodigo {
   producto: ProductoCaja;
   /** Cantidad embebida en etiqueta de balanza (kg) */
   cantidad?: number;
+  /** Se leyó el código de la caja completa */
+  porCaja?: boolean;
 }
 
 interface CatalogoState {
@@ -25,6 +27,8 @@ interface CatalogoState {
   promociones: PromocionInput[];
   version: string;
   porCodigo: Map<string, ProductoCaja>;
+  /** Código de barras de la caja completa → producto */
+  porCodigoCaja: Map<string, ProductoCaja>;
   porPlu: Map<string, ProductoCaja>;
   porId: Map<string, ProductoCaja>;
   /** Texto normalizado (sin acentos, minúsculas) de cada producto, mismo orden que `productos` */
@@ -82,6 +86,7 @@ interface Cache {
 function indexar(cat: CatalogoCaja, configBalanza: ConfigEtiquetaBalanza) {
   const productos = [...cat.productos].sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
   const porCodigo = new Map<string, ProductoCaja>();
+  const porCodigoCaja = new Map<string, ProductoCaja>();
   const porPlu = new Map<string, ProductoCaja>();
   const porId = new Map<string, ProductoCaja>();
   const indice: string[] = [];
@@ -89,10 +94,11 @@ function indexar(cat: CatalogoCaja, configBalanza: ConfigEtiquetaBalanza) {
     porId.set(p.id, p);
     porCodigo.set(p.sku.toUpperCase(), p);
     for (const c of p.codigos) porCodigo.set(c, p);
+    if (p.codigoCaja && p.unidadesPorCaja) porCodigoCaja.set(p.codigoCaja, p);
     if (p.plu) porPlu.set(p.plu.padStart(configBalanza.longitudCodigo, '0'), p);
     indice.push(`${normalizar(p.nombre)} ${normalizar(p.categoriaNombre ?? '')}`);
   }
-  return { ...cat, productos, porCodigo, porPlu, porId, indice, configBalanza };
+  return { ...cat, productos, porCodigo, porCodigoCaja, porPlu, porId, indice, configBalanza };
 }
 
 let cargando: Promise<void> | null = null;
@@ -104,6 +110,7 @@ export const useCatalogo = create<CatalogoState>((set, getState) => ({
   promociones: [],
   version: '',
   porCodigo: new Map(),
+  porCodigoCaja: new Map(),
   porPlu: new Map(),
   porId: new Map(),
   indice: [],
@@ -158,13 +165,18 @@ export const useCatalogo = create<CatalogoState>((set, getState) => ({
         return { producto: p, cantidad };
       }
     }
-    const p =
-      s.porCodigo.get(codigo) ??
-      s.porCodigo.get(codigo.toUpperCase()) ??
-      // UPC-A (12 dígitos) y EAN-13 son el mismo código con/sin el 0 inicial
-      (/^\d{12}$/.test(codigo) ? s.porCodigo.get('0' + codigo) : undefined) ??
-      (/^0\d{12}$/.test(codigo) ? s.porCodigo.get(codigo.slice(1)) : undefined);
-    return p ? { producto: p } : null;
+    // UPC-A (12 dígitos) y EAN-13 son el mismo código con/sin el 0 inicial
+    const otro = /^\d{12}$/.test(codigo) ? '0' + codigo : /^0\d{12}$/.test(codigo) ? codigo.slice(1) : null;
+    const formas = [codigo, codigo.toUpperCase(), ...(otro ? [otro] : [])];
+    for (const f of formas) {
+      const p = s.porCodigo.get(f);
+      if (p) return { producto: p };
+    }
+    for (const f of formas) {
+      const p = s.porCodigoCaja.get(f);
+      if (p) return { producto: p, porCaja: true };
+    }
+    return null;
   },
 
   /** Busca por palabras (en cualquier orden, sin acentos), SKU o código exacto. */
@@ -172,7 +184,7 @@ export const useCatalogo = create<CatalogoState>((set, getState) => ({
     const crudo = texto.trim();
     if (!crudo) return [];
     const s = getState();
-    const exacto = s.porCodigo.get(crudo) ?? s.porCodigo.get(crudo.toUpperCase());
+    const exacto = s.porCodigo.get(crudo) ?? s.porCodigo.get(crudo.toUpperCase()) ?? s.porCodigoCaja.get(crudo);
     const palabras = normalizar(crudo).split(/\s+/).filter(Boolean);
     const res: ProductoCaja[] = exacto ? [exacto] : [];
     for (let i = 0; i < s.productos.length && res.length < limite; i++) {

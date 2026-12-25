@@ -47,6 +47,10 @@ export interface ProductoCaja {
   imagen: string | null;
   favorito: boolean;
   color: string | null;
+  /** Con valor, también se vende por caja (ausente en servidores anteriores) */
+  unidadesPorCaja?: number | null;
+  precioCaja?: string | null;
+  codigoCaja?: string | null;
 }
 
 export interface CategoriaCaja {
@@ -73,6 +77,8 @@ export interface VentaItemDto {
   cantidad: string;
   precioUnitario: string;
   descuentoPorcentaje?: string;
+  /** true = cantidad y precio son de cajas completas */
+  porCaja?: boolean;
 }
 
 export interface VentaPagoDto {
@@ -176,7 +182,8 @@ export type EntidadSync =
   | 'movimiento_caja'
   | 'movimiento_inventario'
   | 'auditoria'
-  | 'cliente';
+  | 'cliente'
+  | 'abono';
 
 export interface SyncEvento {
   id: string; // id del registro outbox

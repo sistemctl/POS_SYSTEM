@@ -12,11 +12,18 @@ import AdminLayout from './admin/AdminLayout';
 import Productos from './admin/Productos';
 import { Roles, Sucursales, Usuarios } from './admin/Seguridad';
 import { Inventario, Promociones, Turnos } from './admin/Operacion';
-import { Auditoria, Backups, Monitoreo, Reportes } from './admin/Supervision';
+import { Backups, Reportes } from './admin/Supervision';
 import Sistema from './admin/Sistema';
 import AltaRapida from './admin/AltaRapida';
 import RecibirMercancia from './admin/RecibirMercancia';
-import ErroresCaja from './admin/ErroresCaja';
+import EstadoErrores from './admin/EstadoErrores';
+import Historial from './admin/Historial';
+import InicioAdmin from './admin/Inicio';
+import Inversion from './admin/Inversion';
+import Costos from './admin/Costos';
+import Compras from './admin/Compras';
+import Fiados from './admin/Fiados';
+import Gastos from './admin/Gastos';
 import Margenes from './admin/Margenes';
 import { AvisoActualizacion } from './components/AvisoActualizacion';
 import { useEffect } from 'react';
@@ -70,7 +77,13 @@ export default function App() {
           }
         />
         <Route path="/admin" element={<AdminLayout />}>
-          <Route index element={<Navigate to="reportes" replace />} />
+          <Route index element={<Navigate to="inicio" replace />} />
+          <Route path="inicio" element={<InicioAdmin />} />
+          <Route path="inversion" element={<Inversion />} />
+          <Route path="costos" element={<Costos />} />
+          <Route path="compras" element={<Compras />} />
+          <Route path="fiados" element={<Fiados />} />
+          <Route path="gastos" element={<Gastos />} />
           <Route path="reportes" element={<Reportes />} />
           <Route path="margenes" element={<Margenes />} />
           <Route path="productos" element={<Productos />} />
@@ -81,12 +94,12 @@ export default function App() {
           <Route path="usuarios" element={<Usuarios />} />
           <Route path="roles" element={<Roles />} />
           <Route path="sucursales" element={<Sucursales />} />
-          <Route path="monitoreo" element={<Monitoreo />} />
+          <Route path="monitoreo" element={<EstadoErrores />} />
           <Route path="backups" element={<Backups />} />
-          <Route path="auditoria" element={<Auditoria />} />
+          <Route path="auditoria" element={<Historial />} />
           <Route path="sistema" element={<Sistema />} />
           <Route path="alta-rapida" element={<AltaRapida />} />
-          <Route path="errores" element={<ErroresCaja />} />
+          <Route path="errores" element={<Navigate to="/admin/monitoreo?ver=errores" replace />} />
         </Route>
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>

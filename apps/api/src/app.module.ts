@@ -9,6 +9,8 @@ import { Public } from './common/decorators';
 import { SecurityGuard } from './common/security.guard';
 import { AppConfig } from './config/app-config';
 import { AppConfigModule } from './config/config.module';
+import { FiadosModule } from './fiados/fiados.module';
+import { GestionModule } from './gestion/gestion.module';
 import { InventarioModule } from './inventario/inventario.module';
 import { LogsModule } from './logs/logs.module';
 import { MediaModule } from './media/media.module';
@@ -63,6 +65,7 @@ class HealthController {
     VentasModule,
     TurnosModule,
     InventarioModule,
+    FiadosModule,    GestionModule,
     ReportesModule,
     AdminModule,
   ],

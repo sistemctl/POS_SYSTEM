@@ -41,6 +41,10 @@ export interface ProductoInput {
   /** Sin valor: se conserva el actual (true en productos nuevos) */
   imprimirRecibo?: boolean;
   activo?: boolean;
+  /** Sin valor: se conserva. null: deja de venderse por caja */
+  unidadesPorCaja?: number | null;
+  precioCaja?: string | null;
+  codigoCaja?: string | null;
   codigos: string[];
   preciosSucursal?: { sucursalId: string; precio: string }[];
 }
@@ -114,6 +118,9 @@ export class CatalogoService {
       imagen: true,
       favorito: true,
       color: true,
+      unidadesPorCaja: true,
+      precioCaja: true,
+      codigoCaja: true,
       activo: true,
       deletedAt: true,
       codigos: { where: { deletedAt: null }, select: { codigo: true } },
@@ -137,6 +144,9 @@ export class CatalogoService {
       imagen: p.imagen,
       favorito: p.favorito,
       color: p.color,
+      unidadesPorCaja: p.unidadesPorCaja,
+      precioCaja: p.precioCaja?.toFixed(2) ?? null,
+      codigoCaja: p.codigoCaja,
     };
   }
 
@@ -179,6 +189,9 @@ export class CatalogoService {
         imagen: p.imagen,
         favorito: p.favorito,
         color: p.color,
+        unidadesPorCaja: p.unidadesPorCaja,
+        precioCaja: p.precioCaja?.toFixed(2) ?? null,
+        codigoCaja: p.codigoCaja,
       })),
       categorias: categorias.map((c) => ({ id: c.id, nombre: c.nombre, color: c.color, orden: c.orden })),
       promociones: promos,
@@ -234,7 +247,7 @@ export class CatalogoService {
     });
     const p =
       cod?.producto ??
-      (await this.prisma.producto.findFirst({ where: { sku: codigo, deletedAt: null, activo: true }, include: productoInclude }));
+      (await this.prisma.producto.findFirst({ where: { OR: [{ sku: codigo }, { codigoCaja: codigo }], deletedAt: null, activo: true }, include: productoInclude }));
     if (!p) throw new NotFoundException(`Producto no encontrado: ${codigo}`);
     return { producto: this.aCaja(p, sucursalId), etiqueta: null };
   }
@@ -258,6 +271,7 @@ export class CatalogoService {
             OR: [
               { nombre: { contains: f.buscar, mode: 'insensitive' } },
               { sku: { contains: f.buscar } },
+              { codigoCaja: f.buscar },
               { codigos: { some: { codigo: f.buscar, deletedAt: null } } },
             ],
           }
@@ -298,11 +312,34 @@ export class CatalogoService {
       include: { producto: true },
     });
     if (dup) throw new BadRequestException(`El código ${dup.codigo} ya está asignado a "${dup.producto.nombre}"`);
+    const caja = await this.prisma.producto.findFirst({ where: { codigoCaja: { in: codigos }, deletedAt: null, ...(productoId ? { id: { not: productoId } } : {}) } });
+    if (caja) throw new BadRequestException(`El código ${caja.codigoCaja} ya es el de la caja de "${caja.nombre}"`);
+  }
+
+  /** Datos de la caja completa: van todos juntos o ninguno. */
+  private async datosCaja(d: ProductoInput, id: string | null, codigos: string[]) {
+    if (d.unidadesPorCaja === undefined) {
+      // Quien no conoce las cajas (importar Excel, alta rápida) no las borra; pero lo que se pesa no va por caja
+      return d.pesable ? { unidadesPorCaja: null, precioCaja: null, codigoCaja: null } : {};
+    }
+    if (!d.unidadesPorCaja) return { unidadesPorCaja: null, precioCaja: null, codigoCaja: null };
+    if (d.pesable) throw new BadRequestException('Un producto que se vende por peso no se puede vender por caja');
+    if (!(Number(d.precioCaja) > 0)) throw new BadRequestException('Escriba el precio de la caja');
+    const codigoCaja = d.codigoCaja?.trim() || null;
+    if (codigoCaja) {
+      if (codigos.includes(codigoCaja) || d.sku?.trim() === codigoCaja) throw new BadRequestException('El código de la caja debe ser distinto al de la unidad');
+      const otro = await this.prisma.producto.findFirst({
+        where: { deletedAt: null, ...(id ? { id: { not: id } } : {}), OR: [{ sku: codigoCaja }, { codigoCaja }, { codigos: { some: { codigo: codigoCaja, deletedAt: null } } }] },
+      });
+      if (otro) throw new BadRequestException(`El código ${codigoCaja} ya está asignado a "${otro.nombre}"`);
+    }
+    return { unidadesPorCaja: d.unidadesPorCaja, precioCaja: d.precioCaja, codigoCaja };
   }
 
   async guardarProducto(id: string | null, d: ProductoInput) {
     const codigos = [...new Set(d.codigos.map((c) => c.trim()).filter(Boolean))];
     await this.validarCodigos(codigos, id);
+    const caja = await this.datosCaja(d, id, codigos);
     const productoId = id ?? newId();
     // Imagen: id de /media; las data URL (formato anterior) se convierten a archivo
     let imagen = d.imagen ?? null;
@@ -340,6 +377,7 @@ export class CatalogoService {
       favorito: d.favorito ?? false,
       imprimirRecibo: d.imprimirRecibo,
       activo: d.activo ?? true,
+      ...caja,
     };
     await this.prisma.$transaction(async (tx) => {
       if (id) {

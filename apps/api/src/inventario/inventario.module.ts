@@ -194,9 +194,9 @@ export class InventarioService implements OnModuleInit {
   async stock(sucursalId: string | null, f: { buscar?: string; bajoMinimo?: boolean }) {
     const buscar = f.buscar ? `%${f.buscar}%` : null;
     const filas = await this.prisma.$queryRaw<
-      { id: string; sku: string; nombre: string; unidad: string; pesable: boolean; categoriaId: string | null; precio: Prisma.Decimal; stockMinimo: Prisma.Decimal; costo: Prisma.Decimal; stock: Prisma.Decimal | null }[]
+      { id: string; sku: string; nombre: string; unidad: string; pesable: boolean; categoriaId: string | null; precio: Prisma.Decimal; stockMinimo: Prisma.Decimal; costo: Prisma.Decimal; unidadesPorCaja: number | null; precioCaja: Prisma.Decimal | null; stock: Prisma.Decimal | null }[]
     >`
-      SELECT p.id, p.sku, p.nombre, p.unidad, p.pesable, p."categoriaId", p."stockMinimo", p.costo,
+      SELECT p.id, p.sku, p.nombre, p.unidad, p.pesable, p."categoriaId", p."stockMinimo", p.costo, p."unidadesPorCaja", p."precioCaja",
              COALESCE((SELECT ps.precio FROM "PrecioSucursal" ps
                        WHERE ps."productoId" = p.id AND ps."sucursalId" = ${sucursalId}::uuid AND ps."deletedAt" IS NULL LIMIT 1), p.precio) AS precio,
              COALESCE(SUM(m.cantidad), 0) AS stock
@@ -206,7 +206,7 @@ export class InventarioService implements OnModuleInit {
        AND (${sucursalId}::uuid IS NULL OR m."sucursalId" = ${sucursalId}::uuid)
       WHERE p."deletedAt" IS NULL AND p.activo = true
         AND (${buscar}::text IS NULL OR p.nombre ILIKE ${buscar} OR p.sku ILIKE ${buscar}
-             OR p.plu = ${f.buscar ?? null}
+             OR p.plu = ${f.buscar ?? null} OR p."codigoCaja" = ${f.buscar ?? null}
              OR EXISTS (SELECT 1 FROM "ProductoCodigo" c
                         WHERE c."productoId" = p.id AND c."deletedAt" IS NULL AND c.codigo = ${f.buscar ?? null}))
       GROUP BY p.id
@@ -218,6 +218,7 @@ export class InventarioService implements OnModuleInit {
       stockMinimo: x.stockMinimo.toString(),
       costo: x.costo.toString(),
       precio: x.precio.toString(),
+      precioCaja: x.precioCaja?.toString() ?? null,
       bajoMinimo: new Decimal(x.stock?.toString() ?? 0).lte(x.stockMinimo.toString()),
     }));
     return f.bajoMinimo ? r.filter((x) => x.bajoMinimo) : r;
@@ -362,7 +363,7 @@ export class InventarioService implements OnModuleInit {
   async porCodigo(sucursalId: string | null, codigo: string) {
     const c = codigo.trim();
     const p = await this.prisma.producto.findFirst({
-      where: { deletedAt: null, activo: true, OR: [{ sku: c }, { plu: c }, { codigos: { some: { codigo: c, deletedAt: null } } }] },
+      where: { deletedAt: null, activo: true, OR: [{ sku: c }, { plu: c }, { codigoCaja: c }, { codigos: { some: { codigo: c, deletedAt: null } } }] },
     });
     if (!p) throw new NotFoundException(`No existe un producto con el código ${c}`);
     const agg = await this.prisma.movimientoInventario.aggregate({
@@ -380,6 +381,10 @@ export class InventarioService implements OnModuleInit {
       costo: p.costo.toString(),
       stockMinimo: p.stockMinimo.toString(),
       stock: stock.toFixed(3),
+      unidadesPorCaja: p.unidadesPorCaja,
+      precioCaja: p.precioCaja?.toString() ?? null,
+      /** Se leyó el código de la caja completa */
+      esCaja: !!p.unidadesPorCaja && p.codigoCaja === c,
       bajoMinimo: stock.lte(p.stockMinimo.toString()),
     };
   }

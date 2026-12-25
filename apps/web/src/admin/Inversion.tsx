@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { descargar, get } from '../lib/api';
 import { dinero } from '../lib/config';
-import { Boton, Indicador, Modal, toast } from '../components/ui';
-import { IconoDescargar } from '../components/iconos';
+import { Boton, EncabezadoPagina, filaDeslizable, Indicador, toast } from '../components/ui';
+import { IconoDerecha, IconoDescargar } from '../components/iconos';
+import { BotonRapido } from '../components/Periodo';
 
 interface ProductoInversion {
   id: string;
@@ -38,9 +40,10 @@ const plural = (n: number, uno: string, varios: string) => `${n} ${n === 1 ? uno
 type Vista = 'categorias' | 'mayores' | 'revisar' | 'sinCosto';
 
 /** Dinero invertido en la mercancía que hay ahora (existencia × costo) */
-export default function Inversion({ version }: { version: number }) {
+export default function Inversion() {
+  const nav = useNavigate();
   const [d, setD] = useState<DatosInversion | null>(null);
-  const [vista, setVista] = useState<Vista | null>(null);
+  const [vista, setVista] = useState<Vista>('categorias');
   const [descargando, setDescargando] = useState(false);
   const exportar = async () => {
     setDescargando(true);
@@ -58,8 +61,15 @@ export default function Inversion({ version }: { version: number }) {
     get<DatosInversion>('/inventario/inversion')
       .then(setD)
       .catch((e) => toast.error(e.message));
-  }, [version]);
-  if (!d) return null;
+  }, []);
+  const encabezado = (
+    <EncabezadoPagina titulo="Inversión" ayuda="Dinero invertido en la mercancía que hay ahora: existencia por costo">
+      <Boton icono={IconoDescargar} disabled={descargando || !d} onClick={exportar}>
+        {descargando ? 'Preparando…' : 'Exportar Excel'}
+      </Boton>
+    </EncabezadoPagina>
+  );
+  if (!d) return encabezado;
 
   const vistas: [Vista, string][] = [
     ['categorias', 'Por categoría'],
@@ -70,7 +80,8 @@ export default function Inversion({ version }: { version: number }) {
   const lista = vista === 'mayores' ? d.mayores : vista === 'revisar' ? d.porRevisar : vista === 'sinCosto' ? d.sinCosto : [];
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-4">
+      {encabezado}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
         <Indicador className="max-lg:col-span-2" t="Invertido en mercancía" v={dinero(d.inversion)} sub={`${plural(d.productos, 'producto', 'productos')} con existencia, al costo`} />
         <Indicador t="Si vende todo" v={dinero(d.venta)} sub="A precio de venta" />
@@ -82,40 +93,26 @@ export default function Inversion({ version }: { version: number }) {
           {d.porRevisar.length > 0 &&
             `${plural(d.porRevisar.length, 'producto tiene', 'productos tienen')} un costo mayor que su precio y ${d.porRevisar.length === 1 ? 'suma' : 'suman'} ${dinero(d.inversionPorRevisar)}. `}
           {d.sinCosto.length > 0 && `${plural(d.sinCosto.length, 'producto no tiene', 'productos no tienen')} costo y no ${d.sinCosto.length === 1 ? 'suma' : 'suman'}. `}
-          La venta y la ganancia no los incluyen.
+          La venta y la ganancia no los incluyen.{' '}
+          <button type="button" className="font-bold underline" onClick={() => setVista(d.porRevisar.length ? 'revisar' : 'sinCosto')}>
+            Ver cuáles son
+          </button>
         </div>
       )}
-      <div className="flex flex-wrap gap-2">
-        <Boton className="max-sm:w-full" onClick={() => setVista(d.porRevisar.length ? 'revisar' : 'categorias')}>
-          Ver detalle de la inversión
-        </Boton>
-        <Boton className="max-sm:w-full" icono={IconoDescargar} disabled={descargando} onClick={exportar}>
-          {descargando ? 'Preparando…' : 'Exportar Excel'}
-        </Boton>
+      <div className={filaDeslizable}>
+        {vistas.map(([v, t]) => (
+          <BotonRapido key={v} activo={vista === v} onClick={() => setVista(v)}>
+            {t}
+          </BotonRapido>
+        ))}
       </div>
-
-      {vista && (
-        <Modal titulo="Detalle de la inversión" onCerrar={() => setVista(null)} ancho="max-w-3xl">
-          <div className="mb-3 grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
-            {vistas.map(([v, t]) => (
-              <button
-                key={v}
-                type="button"
-                aria-pressed={vista === v}
-                onClick={() => setVista(v)}
-                className={`btn-touch border px-3 text-base leading-tight ${vista === v ? 'border-marca-600 bg-marca-50 text-marca-800' : 'border-slate-300 bg-white text-slate-700'}`}
-              >
-                {t}
-              </button>
-            ))}
-          </div>
           {vista === 'revisar' && (
             <p className="mb-3 text-slate-700">
-              Suele pasar cuando se guardó el costo de la <b>caja completa</b> en vez del costo de <b>una unidad</b>, o cuando falta el precio. Corríjalo en «Productos y precios».
+              Suele pasar cuando se guardó el costo de la <b>caja completa</b> en vez del costo de <b>una unidad</b>, o cuando falta el precio. Toque el producto para corregirlo.
             </p>
           )}
-          {vista === 'sinCosto' && <p className="mb-3 text-slate-700">Escriba el costo de una unidad en «Productos y precios» para que sumen a la inversión.</p>}
-          <div className="overflow-hidden rounded-xl border">
+          {vista === 'sinCosto' && <p className="mb-3 text-slate-700">Toque el producto y escriba el costo de una unidad para que sume a la inversión.</p>}
+          <div className="overflow-hidden rounded-xl border bg-white">
             {vista === 'categorias' &&
               d.categorias.map((c) => (
                 <div key={c.nombre} className="flex items-center gap-4 border-t px-4 py-3 first:border-t-0">
@@ -130,7 +127,7 @@ export default function Inversion({ version }: { version: number }) {
                 </div>
               ))}
             {lista.map((p) => (
-              <div key={p.id} className="flex items-center gap-4 border-t px-4 py-3 first:border-t-0">
+              <button key={p.id} type="button" onClick={() => nav(`/admin/productos?buscar=${encodeURIComponent(p.sku)}`)} className="flex w-full items-center gap-4 border-t px-4 py-3 text-left first:border-t-0 hover:bg-slate-50">
                 <span className="min-w-0 flex-1">
                   <span className="block font-medium">{p.nombre}</span>
                   <span className="text-sm text-slate-500">
@@ -138,11 +135,10 @@ export default function Inversion({ version }: { version: number }) {
                   </span>
                 </span>
                 {vista !== 'sinCosto' && <span className="shrink-0 text-lg font-bold">{dinero(p.inversion)}</span>}
-              </div>
+                <IconoDerecha className="h-5 w-5 shrink-0 text-slate-400" />
+              </button>
             ))}
           </div>
-        </Modal>
-      )}
     </div>
   );
 }

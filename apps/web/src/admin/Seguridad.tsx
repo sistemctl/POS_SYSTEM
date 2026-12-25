@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { PERMISO_DESCRIPCION, TODOS_LOS_PERMISOS, type Permiso } from '@pos/shared';
 import { get, post, put, del } from '../lib/api';
+import { dinero } from '../lib/config';
 import { Boton, Campo, EncabezadoPagina, Etiqueta, inputCls, Modal, Tabla, toast } from '../components/ui';
 import { IconoBasura, IconoMas } from '../components/iconos';
 import { HardwareCampos } from '../components/HardwareCampos';
@@ -48,11 +49,11 @@ export function Usuarios() {
     }
   };
 
-  const nombreSuc = (id: string | null) => (id ? sucursales.find((s) => s.id === id)?.nombre ?? '?' : 'Todas');
+  const nombreSuc = (id: string | null) => (id ? sucursales.find((s) => s.id === id)?.nombre ?? '?' : 'todas las tiendas');
 
   return (
     <div className="space-y-4">
-      <EncabezadoPagina titulo="Usuarios">
+      <EncabezadoPagina titulo="Usuarios" ayuda="Quién puede entrar y con qué cargo">
         <Boton variante="primario" icono={IconoMas} onClick={() => abrir()}>
           Nuevo usuario
         </Boton>
@@ -76,7 +77,7 @@ export function Usuarios() {
         columnas={[
           { titulo: 'Nombre', className: 'font-semibold', celda: (u) => u.nombre },
           { titulo: 'Usuario', celda: (u) => u.usuario },
-          { titulo: 'Roles', celda: (u) => u.roles.map((r: any) => `${r.rol.nombre} (${nombreSuc(r.sucursalId)})`).join(', ') },
+          { titulo: 'Cargo', celda: (u) => u.roles.map((r: any) => `${r.rol.nombre} (${nombreSuc(r.sucursalId)})`).join(', ') },
           { titulo: 'PIN', celda: (u) => (u.tienePin ? 'Sí' : '—') },
           { titulo: 'Estado', celda: (u) => (u.activo ? <Etiqueta tono="ok">Activo</Etiqueta> : <Etiqueta tono="error">Inactivo</Etiqueta>) },
         ]}
@@ -88,7 +89,7 @@ export function Usuarios() {
             <Campo etiqueta="Nombre completo">
               <input className={inputCls} value={ed.nombre} onChange={(e) => setEd({ ...ed, nombre: e.target.value })} />
             </Campo>
-            <Campo etiqueta="Usuario (login web)">
+            <Campo etiqueta="Usuario para entrar">
               <input className={inputCls} value={ed.usuario} onChange={(e) => setEd({ ...ed, usuario: e.target.value })} />
             </Campo>
             <Campo etiqueta={ed.id ? 'Nueva contraseña (vacío = no cambiar)' : 'Contraseña'}>
@@ -105,11 +106,11 @@ export function Usuarios() {
               Activo
             </label>
           </div>
-          <h3 className="mb-2 mt-5 text-lg font-bold">Roles</h3>
+          <h3 className="mb-2 mt-5 text-lg font-bold">Cargo</h3>
           {ed.roles.map((r: any, i: number) => (
             <div key={i} className="mb-2 flex flex-wrap gap-2">
               <select className={`${inputCls} flex-1`} value={r.rolId} onChange={(e) => setEd({ ...ed, roles: ed.roles.map((x: any, j: number) => (j === i ? { ...x, rolId: e.target.value } : x)) })}>
-                <option value="">Rol…</option>
+                <option value="">Elija el cargo…</option>
                 {roles.map((x) => (
                   <option key={x.id} value={x.id}>
                     {x.nombre}
@@ -117,19 +118,19 @@ export function Usuarios() {
                 ))}
               </select>
               <select className={`${inputCls} flex-1`} value={r.sucursalId ?? ''} onChange={(e) => setEd({ ...ed, roles: ed.roles.map((x: any, j: number) => (j === i ? { ...x, sucursalId: e.target.value || null } : x)) })}>
-                <option value="">Todas las sucursales</option>
+                <option value="">Todas las tiendas</option>
                 {sucursales.map((s) => (
                   <option key={s.id} value={s.id}>
                     {s.nombre}
                   </option>
                 ))}
               </select>
-              <Boton aria-label="Quitar rol" className="!text-red-700" onClick={() => setEd({ ...ed, roles: ed.roles.filter((_: any, j: number) => j !== i) })}>
+              <Boton aria-label="Quitar cargo" className="!text-red-700" onClick={() => setEd({ ...ed, roles: ed.roles.filter((_: any, j: number) => j !== i) })}>
                 <IconoBasura />
               </Boton>
             </div>
           ))}
-          <Boton onClick={() => setEd({ ...ed, roles: [...ed.roles, { rolId: '', sucursalId: sucursales[0]?.id ?? null }] })}>+ Agregar rol</Boton>
+          <Boton onClick={() => setEd({ ...ed, roles: [...ed.roles, { rolId: '', sucursalId: sucursales[0]?.id ?? null }] })}>+ Agregar cargo</Boton>
           <div className="mt-5 flex justify-between">
             {ed.id ? (
               <Boton variante="peligro" onClick={async () => { if (confirm('¿Eliminar usuario?')) { await del(`/usuarios/${ed.id}`).catch((e) => toast.error(e.message)); setEd(null); cargar(); } }}>
@@ -149,9 +150,9 @@ export function Usuarios() {
 // ───────────────────────── Roles ─────────────────────────
 const GRUPOS: { titulo: string; prefijos: string[] }[] = [
   { titulo: 'Caja', prefijos: ['turno.', 'venta.', 'precio.', 'caja.retiro', 'caja.ingreso', 'caja.abrir_cajon'] },
-  { titulo: 'Catálogo', prefijos: ['producto.', 'promocion.'] },
+  { titulo: 'Productos', prefijos: ['producto.', 'promocion.'] },
   { titulo: 'Inventario', prefijos: ['inventario.', 'compra.'] },
-  { titulo: 'Administración', prefijos: ['usuario.', 'rol.', 'sucursal.', 'caja.gestionar', 'reporte.', 'monitoreo.', 'backup.', 'kiosco.'] },
+  { titulo: 'Administración', prefijos: ['usuario.', 'rol.', 'sucursal.', 'caja.gestionar', 'reporte.', 'monitoreo.', 'backup.', 'kiosco.', 'config.'] },
 ];
 
 export function Roles() {
@@ -169,7 +170,7 @@ export function Roles() {
     const body = { codigo: ed.codigo, nombre: ed.nombre, permisos: ed.permisos, descuentoMaximo: String(ed.descuentoMaximo), retiroMaximo: String(ed.retiroMaximo) };
     try {
       ed.id ? await put(`/roles/${ed.id}`, body) : await post('/roles', body);
-      toast.ok('Rol guardado. Los usuarios verán los cambios al volver a iniciar sesión.');
+      toast.ok('Permisos guardados. Los usuarios verán los cambios al volver a iniciar sesión.');
       setEd(null);
       cargar();
     } catch (e: any) {
@@ -179,9 +180,9 @@ export function Roles() {
 
   return (
     <div className="space-y-4">
-      <EncabezadoPagina titulo="Roles y permisos">
+      <EncabezadoPagina titulo="Permisos" ayuda="Qué puede hacer cada cargo">
         <Boton variante="primario" icono={IconoMas} onClick={() => setEd({ codigo: '', nombre: '', permisos: [], descuentoMaximo: 0, retiroMaximo: 0 })}>
-          Nuevo rol
+          Nuevo cargo
         </Boton>
       </EncabezadoPagina>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -189,13 +190,13 @@ export function Roles() {
           <button key={r.id} onClick={() => setEd({ ...r })} className="rounded-xl border bg-white p-4 text-left hover:bg-slate-50">
             <div className="text-lg font-bold">{r.nombre}</div>
             <div className="text-sm text-slate-500">
-              {r.codigo} · {r.permisos.length} permisos · desc. máx {r.descuentoMaximo}% · retiro máx {r.retiroMaximo}
+              {r.permisos.length} permisos · descuento hasta {Number(r.descuentoMaximo)} % · retiro hasta {dinero(r.retiroMaximo)}
             </div>
           </button>
         ))}
       </div>
       {ed && (
-        <Modal titulo={ed.id ? `Rol: ${ed.nombre}` : 'Nuevo rol'} onCerrar={() => setEd(null)} ancho="max-w-4xl">
+        <Modal titulo={ed.id ? `Cargo: ${ed.nombre}` : 'Nuevo cargo'} onCerrar={() => setEd(null)} ancho="max-w-4xl">
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
             <Campo etiqueta="Código">
               <input className={inputCls} value={ed.codigo} onChange={(e) => setEd({ ...ed, codigo: e.target.value.toUpperCase() })} />
@@ -273,7 +274,7 @@ export function Sucursales() {
   };
 
   const generarToken = async (s: any) => {
-    if (s.tieneTokenSync && !confirm('Ya existe un token. Al generar uno nuevo, la tienda dejará de sincronizar hasta actualizar su .env. ¿Continuar?')) return;
+    if (s.tieneTokenSync && !confirm('Ya existe una clave. Al generar uno nuevo, la tienda dejará de comunicarse con el central hasta actualizar su archivo .env. ¿Continuar?')) return;
     try {
       setToken(await post(`/sucursales/${s.id}/token-sync`));
       cargar();
@@ -284,40 +285,43 @@ export function Sucursales() {
 
   return (
     <div className="space-y-4">
-      <EncabezadoPagina titulo="Tiendas y cajas">
+      <EncabezadoPagina titulo="Tiendas y cajas" ayuda="Datos de cada tienda y de sus cajas">
         <Boton variante="primario" icono={IconoMas} onClick={() => setEd({ codigo: '', nombre: '', direccion: '', ruc: '', telefono: '', pieTicket: '', activa: true })}>
-          Nueva sucursal
+          Nueva tienda
         </Boton>
       </EncabezadoPagina>
       {sucursales.map((s) => (
         <div key={s.id} className="rounded-xl border bg-white p-4">
           <div className="flex flex-wrap items-center gap-2">
             <div className="min-w-[14rem] flex-1">
-              <div className="text-lg font-bold">
-                {s.codigo} · {s.nombre}
+              <div className="text-lg font-bold">{s.nombre}</div>
+              <div className="text-sm text-slate-500">
+                Código {s.codigo}
+                {s.direccion && ` · ${s.direccion}`}
               </div>
-              <div className="font-mono text-xs text-slate-500">ID: {s.id}</div>
             </div>
             <Boton onClick={() => setEd({ ...s })}>Editar</Boton>
-            <Boton onClick={() => generarToken(s)}>
-              {s.tieneTokenSync ? 'Regenerar token sync' : 'Generar token sync'}
-            </Boton>
             <Boton onClick={() => setCaja({ sucursalId: s.id, codigo: '', nombre: '', serie: '', activa: true })}>+ Caja</Boton>
           </div>
           <div className="mt-3 flex flex-wrap gap-2">
             {s.cajas.map((c: any) => (
               <button key={c.id} onClick={() => setCaja({ ...c })} className="min-h-12 rounded-lg border border-slate-300 px-4 py-2 hover:bg-slate-50">
-                {c.nombre} <span className="font-mono text-sm text-slate-500">serie {c.serie}</span>
+                {c.nombre} <span className="text-sm text-slate-500">recibos {c.serie}</span>
               </button>
             ))}
           </div>
+          <details className="mt-2 text-sm text-slate-600">
+            <summary className="cursor-pointer py-3">Conexión con el servidor central (técnico)</summary>
+            <div className="mb-2 break-all font-mono text-xs">ID: {s.id}</div>
+            <Boton onClick={() => generarToken(s)}>{s.tieneTokenSync ? 'Cambiar la clave de conexión' : 'Crear la clave de conexión'}</Boton>
+          </details>
         </div>
       ))}
 
       {token && (
-        <Modal titulo="Token de sincronización" onCerrar={() => setToken(null)}>
+        <Modal titulo="Clave de conexión" onCerrar={() => setToken(null)}>
           <p className="mb-3">
-            Copie estos valores en el archivo <code>.env.store</code> del servidor de la tienda. <b>El token no se volverá a mostrar.</b>
+            Copie estos valores en el archivo <code>.env.store</code> del servidor de la tienda. <b>Esta clave no se volverá a mostrar.</b>
           </p>
           <pre className="select-text whitespace-pre-wrap rounded-lg break-all bg-slate-100 p-4 text-slate-900">
             {`SUCURSAL_ID=${token.sucursalId}\nSYNC_TOKEN=${token.token}`}
@@ -326,7 +330,7 @@ export function Sucursales() {
       )}
 
       {ed && (
-        <Modal titulo={ed.id ? 'Editar sucursal' : 'Nueva sucursal'} onCerrar={() => setEd(null)}>
+        <Modal titulo={ed.id ? 'Editar tienda' : 'Nueva tienda'} onCerrar={() => setEd(null)}>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             {[
               ['codigo', 'Código'],
@@ -340,7 +344,7 @@ export function Sucursales() {
               </Campo>
             ))}
             <div className="sm:col-span-2">
-              <Campo etiqueta="Pie del ticket">
+              <Campo etiqueta="Mensaje al final del recibo">
                 <textarea className="h-20 rounded-lg border border-slate-300 p-2" value={ed.pieTicket ?? ''} onChange={(e) => setEd({ ...ed, pieTicket: e.target.value })} />
               </Campo>
             </div>
@@ -378,7 +382,7 @@ export function Sucursales() {
             <Campo etiqueta="Nombre">
               <input className={inputCls} value={caja.nombre} onChange={(e) => setCaja({ ...caja, nombre: e.target.value })} />
             </Campo>
-            <Campo etiqueta="Serie de tickets (única en todo el sistema, ej. S02C01)">
+            <Campo etiqueta="Serie de los recibos (única en todo el sistema, ej. S02C01)">
               <input className={inputCls} value={caja.serie} onChange={(e) => setCaja({ ...caja, serie: e.target.value.toUpperCase() })} />
             </Campo>
             <label className="flex items-center gap-3 text-lg">

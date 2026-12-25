@@ -42,7 +42,10 @@ export const parametrosSchema = z.object({
   }),
   caja: z.object({
     billetesRapidos: z.array(z.number().positive()).max(8),
-    formasPago: z.array(z.enum(['EFECTIVO', 'TARJETA', 'TRANSFERENCIA', 'BILLETERA', 'OTRO'])).min(1),
+    formasPago: z
+      .array(z.enum(['EFECTIVO', 'TARJETA', 'TRANSFERENCIA', 'BILLETERA', 'OTRO', 'FIADO']))
+      .min(1)
+      .refine((f) => f.some((x) => x !== 'FIADO'), 'Deje al menos otra forma de pago además del fiado'),
     inactividadMin: z.number().int().min(1).max(240),
     pedirCliente: z.enum(['NO', 'OPCIONAL', 'OBLIGATORIO']),
     venderSinStock: z.boolean(),

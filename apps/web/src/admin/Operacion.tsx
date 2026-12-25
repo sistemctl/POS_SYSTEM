@@ -1,16 +1,20 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { PERMISOS } from '@pos/shared';
+import { costoPorCaja, costoPorUnidad, PERMISOS } from '@pos/shared';
 import { ApiError, del, get, post, put } from '../lib/api';
 import { dinero } from '../lib/config';
+import { confirmarCostos } from '../lib/costos';
 import { usePermiso } from '../store/sesion';
-import { useNavigate } from 'react-router-dom';
-import { Boton, Campo, EncabezadoPagina, Etiqueta, inputCls, Modal, NumPad, Tabla, toast } from '../components/ui';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { CantidadCajas, EnCajas } from '../components/Cajas';
+import { Boton, Campo, EncabezadoPagina, Etiqueta, Indicador, inputCls, Modal, NumPad, Tabla, toast } from '../components/ui';
 import { IconoCamara, IconoCamion, IconoCerrar, IconoHoja, IconoMas, IconoMenos, IconoNumeral } from '../components/iconos';
+import { Periodo } from '../components/Periodo';
+import { diaIso, diaRelativo } from '../lib/fechas';
 import { useModoServidor } from './AdminLayout';
 import { imprimirReporteCierre, type ResumenTurno } from '../lib/reporteCierre';
 import { nombreMetodo } from '../pos/metodos';
 import ConteoExcel from './ConteoExcel';
-import Inversion from './Inversion';
+import { ESTADOS } from './estadosInventario';
 import { Camara, pitido } from './AltaRapida';
 
 function SelectorProductos({ valor, onChange }: { valor: string[]; onChange: (v: string[]) => void }) {
@@ -53,6 +57,18 @@ function SelectorProductos({ valor, onChange }: { valor: string[]; onChange: (v:
 }
 
 // ───────────────────────── Promociones ─────────────────────────
+const vigencia = (p: any) => {
+  const f = (v: string) => new Date(v).toLocaleDateString('es');
+  return p.desde && p.hasta ? `del ${f(p.desde)} al ${f(p.hasta)}` : p.desde ? `desde el ${f(p.desde)}` : p.hasta ? `hasta el ${f(p.hasta)}` : 'sin fecha de fin';
+};
+function EstadoPromo({ p }: { p: any }) {
+  const ahora = new Date();
+  if (!p.activa) return <Etiqueta>Inactiva</Etiqueta>;
+  if (p.hasta && new Date(p.hasta) < ahora) return <Etiqueta>Terminó</Etiqueta>;
+  if (p.desde && new Date(p.desde) > ahora) return <Etiqueta tono="alerta">Empieza después</Etiqueta>;
+  return <Etiqueta tono="ok">Funcionando</Etiqueta>;
+}
+
 export function Promociones() {
   const gestionar = usePermiso(PERMISOS.PROMOCION_GESTIONAR);
   const [items, setItems] = useState<any[]>([]);
@@ -65,7 +81,8 @@ export function Promociones() {
   }, []);
 
   const guardar = async () => {
-    const fecha = (v: string | null) => (v ? new Date(v).toISOString() : null);
+    // El día completo en hora local: empieza a las 00:00 y termina a las 23:59
+    const fecha = (v: string | null, hora: string) => (v ? new Date(`${v}T${hora}`).toISOString() : null);
     const body = {
       nombre: ed.nombre,
       tipo: ed.tipo,
@@ -76,8 +93,8 @@ export function Promociones() {
       cantidadMinima: ed.tipo === 'PRECIO_CANTIDAD' ? String(ed.cantidadMinima) : null,
       precioPromo: ed.tipo === 'PRECIO_CANTIDAD' ? String(ed.precioPromo) : null,
       sucursalId: ed.sucursalId || null,
-      desde: fecha(ed.desde),
-      hasta: fecha(ed.hasta),
+      desde: fecha(ed.desde, '00:00:00'),
+      hasta: fecha(ed.hasta, '23:59:59.999'),
       activa: ed.activa,
     };
     try {
@@ -94,7 +111,7 @@ export function Promociones() {
 
   return (
     <div className="space-y-4">
-      <EncabezadoPagina titulo="Promociones">
+      <EncabezadoPagina titulo="Promociones" ayuda="Descuentos que la caja aplica sola">
         {gestionar && (
           <Boton variante="primario" icono={IconoMas} onClick={() => setEd({ nombre: '', tipo: 'NXM', productoIds: [], llevar: 2, pagar: 1, porcentaje: 10, cantidadMinima: 3, precioPromo: '', sucursalId: '', desde: '', hasta: '', activa: true })}>
             Nueva promoción
@@ -103,21 +120,22 @@ export function Promociones() {
       </EncabezadoPagina>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         {items.map((p) => (
-          <button key={p.id} onClick={() => gestionar && setEd({ ...p, desde: p.desde?.slice(0, 10) ?? '', hasta: p.hasta?.slice(0, 10) ?? '', sucursalId: p.sucursalId ?? '' })} className="rounded-xl border bg-white p-4 text-left">
+          <button key={p.id} onClick={() => gestionar && setEd({ ...p, desde: p.desde ? diaIso(new Date(p.desde)) : '', hasta: p.hasta ? diaIso(new Date(p.hasta)) : '', sucursalId: p.sucursalId ?? '' })} className="rounded-xl border bg-white p-4 text-left">
             <div className="text-lg font-bold">
-              {p.nombre} {!p.activa && <Etiqueta>Inactiva</Etiqueta>}
+              {p.nombre} <EstadoPromo p={p} />
             </div>
             <div className="text-slate-600">{descripcion(p)}</div>
             <div className="text-sm text-slate-500">
-              {p.productoIds.length} producto(s) · {p.desde ? new Date(p.desde).toLocaleDateString('es') : 'sin inicio'} → {p.hasta ? new Date(p.hasta).toLocaleDateString('es') : 'sin fin'}
+              {p.productoIds.length === 1 ? '1 producto' : `${p.productoIds.length} productos`} · {vigencia(p)}
             </div>
           </button>
         ))}
       </div>
+      {!items.length && <p className="rounded-xl border bg-white p-6 text-center text-slate-500">Todavía no hay promociones.</p>}
       {ed && (
         <Modal titulo={ed.id ? 'Editar promoción' : 'Nueva promoción'} onCerrar={() => setEd(null)} ancho="max-w-3xl">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <Campo etiqueta="Nombre (aparece en el ticket y la caja)">
+            <Campo etiqueta="Nombre (aparece en el recibo y la caja)">
               <input className={inputCls} value={ed.nombre} onChange={(e) => setEd({ ...ed, nombre: e.target.value })} />
             </Campo>
             <Campo etiqueta="Tipo">
@@ -152,7 +170,7 @@ export function Promociones() {
                 </Campo>
               </>
             )}
-            <Campo etiqueta="Sucursal">
+            <Campo etiqueta="Tienda">
               <select className={inputCls} value={ed.sucursalId} onChange={(e) => setEd({ ...ed, sucursalId: e.target.value })}>
                 <option value="">Todas</option>
                 {sucursales.map((s) => (
@@ -180,7 +198,7 @@ export function Promociones() {
           </div>
           <div className="mt-4 flex justify-between">
             {ed.id ? (
-              <Boton variante="peligro" onClick={async () => { await del(`/catalogo/promociones/${ed.id}`).catch((e) => toast.error(e.message)); setEd(null); cargar(); }}>
+              <Boton variante="peligro" onClick={async () => { if (!confirm('¿Eliminar esta promoción?')) return; await del(`/catalogo/promociones/${ed.id}`).catch((e) => toast.error(e.message)); setEd(null); cargar(); }}>
                 Eliminar
               </Boton>
             ) : <span />}
@@ -212,20 +230,8 @@ const cant = (v: string | number, unidad?: string) =>
 
 type Accion = 'ENTRADA' | 'CONTEO' | 'PERDIDA';
 
-/** Filtros de la lista de inventario. Los de costo solo se ofrecen a quien puede ver la inversión. */
-const ESTADOS: { id: string; texto: string; costo?: boolean; cumple: (p: any) => boolean }[] = [
-  { id: '', texto: 'Todos los productos', cumple: () => true },
-  { id: 'reponer', texto: 'Por reponer', cumple: (p) => p.bajoMinimo },
-  { id: 'hay', texto: 'Con existencia', cumple: (p) => Number(p.stock) > 0 },
-  { id: 'agotado', texto: 'Agotados (en cero)', cumple: (p) => Number(p.stock) === 0 },
-  { id: 'negativo', texto: 'Existencia negativa', cumple: (p) => Number(p.stock) < 0 },
-  { id: 'sincosto', texto: 'Sin costo', costo: true, cumple: (p) => Number(p.costo) <= 0 },
-  { id: 'revisar', texto: 'Costo mayor que el precio', costo: true, cumple: (p) => Number(p.costo) > Number(p.precio) },
-];
-const invertido = (p: any) => Math.max(0, Number(p.stock)) * Number(p.costo);
-const ORDENES_INV: { id: string; texto: string; costo?: boolean; comparar?: (a: any, b: any) => number }[] = [
+const ORDENES_INV: { id: string; texto: string; comparar?: (a: any, b: any) => number }[] = [
   { id: '', texto: 'Nombre (A–Z)' },
-  { id: 'dinero', texto: 'Más dinero invertido', costo: true, comparar: (a, b) => invertido(b) - invertido(a) },
   { id: 'mas', texto: 'Más existencia', comparar: (a, b) => Number(b.stock) - Number(a.stock) },
   { id: 'menos', texto: 'Menos existencia', comparar: (a, b) => Number(a.stock) - Number(b.stock) },
 ];
@@ -240,7 +246,10 @@ export function Inventario() {
   const [buscar, setBuscar] = useState('');
   const [categorias, setCategorias] = useState<{ id: string; nombre: string }[]>([]);
   const [categoria, setCategoria] = useState('');
+  const [q] = useSearchParams();
   const [estado, setEstado] = useState('');
+  // Inicio abre la lista ya filtrada: inventario?ver=reponer
+  useEffect(() => setEstado(ESTADOS.some((e) => e.id === q.get('ver')) ? q.get('ver')! : ''), [q]);
   const [orden, setOrden] = useState('');
   /** En el celular los filtros se abren con un botón */
   const [verFiltros, setVerFiltros] = useState(false);
@@ -248,9 +257,7 @@ export function Inventario() {
     get('/catalogo/categorias').then(setCategorias).catch(() => undefined);
   }, []);
   const [stock, setStock] = useState<any[]>([]);
-  const verInversion = usePermiso(PERMISOS.REPORTE_SUCURSAL);
-  /** Cambia tras cada movimiento para recalcular la inversión */
-  const [version, setVersion] = useState(0);
+  const verCostos = usePermiso(PERMISOS.REPORTE_SUCURSAL);
   const [producto, setProducto] = useState<any | null>(null);
   const [historial, setHistorial] = useState<any[] | null>(null);
   const [accion, setAccion] = useState<Accion | null>(null);
@@ -330,10 +337,12 @@ export function Inventario() {
     }
     setTimeout(() => buscarRef.current?.focus(), 50);
   };
+  /** Unidades por caja, si el producto se vende así: la cantidad se escribe en cajas y sueltas, y el costo es el de la caja */
+  const porCaja: number | null = producto?.unidadesPorCaja ?? null;
   const elegir = (a: Accion) => {
     setAccion(a);
     setCantidad('');
-    setCosto(a === 'ENTRADA' && Number(producto.costo) > 0 ? String(Number(producto.costo)) : '');
+    setCosto(a === 'ENTRADA' && Number(producto.costo) > 0 ? (porCaja ? costoPorCaja(producto.costo, porCaja) : String(Number(producto.costo))) : '');
     setNota(a === 'PERDIDA' ? MOTIVOS_PERDIDA[0] : '');
   };
   const verHistorial = () =>
@@ -346,10 +355,12 @@ export function Inventario() {
   const guardar = async () => {
     if (!producto || !accion) return;
     if (cantidad === '' || (accion !== 'CONTEO' && Number(cantidad) <= 0)) return toast.error('Escriba la cantidad');
+    const costoUnidad = costo && porCaja ? costoPorUnidad(costo, porCaja) : costo;
+    if (accion === 'ENTRADA' && !confirmarCostos([{ nombre: producto.nombre, costo: costoUnidad, precio: producto.precio }])) return;
     setGuardando(true);
     try {
       if (accion === 'ENTRADA') {
-        await post('/inventario/compras', { documento: nota.trim() || null, items: [{ productoId: producto.id, cantidad, costoUnitario: costo || undefined }] });
+        await post('/inventario/compras', { documento: nota.trim() || null, items: [{ productoId: producto.id, cantidad, costoUnitario: costoUnidad || undefined }] });
         toast.ok(`Se sumaron ${cant(cantidad, producto.unidad)}`);
       } else if (accion === 'CONTEO') {
         await post('/inventario/conteo', { motivo: nota.trim() || null, items: [{ productoId: producto.id, contado: cantidad }] });
@@ -360,7 +371,6 @@ export function Inventario() {
       }
       cerrar();
       cargar();
-      setVersion((v) => v + 1);
     } catch (e: any) {
       toast.error(e.message);
     } finally {
@@ -376,7 +386,7 @@ export function Inventario() {
 
   return (
     <div className="space-y-4">
-      <EncabezadoPagina titulo="Inventario">
+      <EncabezadoPagina titulo="Inventario" ayuda="Cuánto hay de cada producto">
         {puedeAjustar && <Boton icono={IconoHoja} onClick={() => setConteoExcel(true)}>Cargar conteo desde Excel</Boton>}
         {puedeComprar && (
           <Boton variante="primario" icono={IconoCamion} onClick={() => nav('/admin/recibir')}>
@@ -384,7 +394,23 @@ export function Inventario() {
           </Boton>
         )}
       </EncabezadoPagina>
-      {verInversion && <Inversion version={version} />}
+      <div className="grid grid-cols-3 gap-2 sm:gap-3">
+        {['reponer', 'agotado', 'negativo'].map((id) => {
+          const e = ESTADOS.find((x) => x.id === id)!;
+          return (
+            <button
+              key={id}
+              type="button"
+              aria-pressed={estado === id}
+              onClick={() => setEstado(estado === id ? '' : id)}
+              className={`min-w-0 rounded-xl border p-3 text-left sm:p-4 ${estado === id ? 'border-marca-600 bg-marca-50' : 'bg-white hover:border-marca-600'}`}
+            >
+              <span className="block text-sm text-slate-600">{e.texto}</span>
+              <span className="block text-xl font-bold text-slate-900 sm:text-2xl">{stock.filter(e.cumple).length}</span>
+            </button>
+          );
+        })}
+      </div>
       <div>
         <div className="flex gap-2">
           <input
@@ -423,7 +449,7 @@ export function Inventario() {
           </Campo>
           <Campo etiqueta="Mostrar">
             <select className={inputCls} value={estado} onChange={(e) => setEstado(e.target.value)}>
-              {ESTADOS.filter((e) => !e.costo || verInversion).map((e) => (
+              {ESTADOS.filter((e) => !e.costo || verCostos).map((e) => (
                 <option key={e.id} value={e.id}>
                   {e.texto}
                 </option>
@@ -432,7 +458,7 @@ export function Inventario() {
           </Campo>
           <Campo etiqueta="Ordenar por">
             <select className={inputCls} value={orden} onChange={(e) => setOrden(e.target.value)}>
-              {ORDENES_INV.filter((o) => !o.costo || verInversion).map((o) => (
+              {ORDENES_INV.map((o) => (
                 <option key={o.id} value={o.id}>
                   {o.texto}
                 </option>
@@ -452,12 +478,6 @@ export function Inventario() {
       <div className="flex flex-wrap items-center justify-between gap-2 text-slate-700">
         <span>
           <b>{visibles.length}</b> {visibles.length === 1 ? 'producto' : 'productos'}
-          {verInversion && (
-            <>
-              {' '}
-              · invertido <b>{dinero(visibles.reduce((t, p) => t + invertido(p), 0))}</b>
-            </>
-          )}
         </span>
         {activos > 0 && (
           <Boton className="h-11 min-h-0" onClick={quitarFiltros}>
@@ -473,11 +493,12 @@ export function Inventario() {
               <span className="block text-lg font-medium">{p.nombre}</span>
               <span className="text-sm text-slate-500">
                 Código {p.sku} · mínimo {cant(p.stockMinimo)}
-                {verInversion && Number(p.stock) > 0 && Number(p.costo) > 0 && ` · invertido ${dinero(Number(p.stock) * Number(p.costo))}`}
-              </span>
+              </span>{' '}
+              {p.bajoMinimo && <Etiqueta tono="error">Reponer</Etiqueta>}
             </span>
-            {p.bajoMinimo && <Etiqueta tono="error">Reponer</Etiqueta>}
-            <span className={`shrink-0 text-right text-xl font-bold sm:w-36 ${Number(p.stock) < 0 || p.bajoMinimo ? 'text-red-700' : ''}`}>{cant(p.stock, p.unidad)}</span>
+            <span className={`shrink-0 text-right text-xl font-bold sm:w-36 ${Number(p.stock) < 0 || p.bajoMinimo ? 'text-red-700' : ''}`}>{cant(p.stock, p.unidad)}
+              <EnCajas cantidad={p.stock} unidades={p.unidadesPorCaja} />
+            </span>
           </button>
         ))}
       </div>
@@ -487,6 +508,7 @@ export function Inventario() {
           <div className="mb-4 rounded-xl bg-slate-100 p-4 text-center">
             <div className="text-sm text-slate-500">Hay en la tienda</div>
             <div className={`text-4xl font-bold ${Number(producto.stock) < 0 || producto.bajoMinimo ? 'text-red-600' : ''}`}>{cant(producto.stock, producto.unidad)}</div>
+            <EnCajas cantidad={producto.stock} unidades={porCaja} />
             {Number(producto.stock) < 0 && <div className="mt-1 text-sm text-red-600">Se vendió más de lo registrado. Haga un conteo para corregirlo.</div>}
           </div>
 
@@ -516,8 +538,14 @@ export function Inventario() {
           {accion && (
             <div className="space-y-3">
               <div className="text-lg font-bold">{tituloAccion[accion]}</div>
+              {porCaja ? (
+                <CantidadCajas key={accion} unidades={porCaja} onChange={setCantidad} autoFocus />
+              ) : (
+                <>
               <input className={`${inputCls} w-full text-center text-3xl`} inputMode="decimal" autoFocus value={cantidad} onChange={(e) => setCantidad(e.target.value.replace(',', '.').replace(/[^0-9.]/g, ''))} onKeyDown={(e) => e.key === 'Enter' && guardar()} />
               <NumPad valor={cantidad} onChange={setCantidad} decimales={producto.pesable || producto.unidad !== 'UND'} />
+                </>
+              )}
 
               {diferencia !== null && (
                 <div className={`rounded-lg p-3 text-center text-lg ${diferencia === 0 ? 'bg-slate-100' : diferencia > 0 ? 'bg-marca-50 text-marca-800' : 'bg-red-50 text-red-700'}`}>
@@ -527,7 +555,7 @@ export function Inventario() {
 
               {accion === 'ENTRADA' && (
                 <>
-                  <Campo etiqueta="Costo por unidad (opcional)">
+                  <Campo etiqueta={porCaja ? `Costo de la caja de ${porCaja} (opcional)` : 'Costo por unidad (opcional)'}>
                     <input className={`${inputCls} w-full`} inputMode="decimal" value={costo} onChange={(e) => setCosto(e.target.value.replace(',', '.').replace(/[^0-9.]/g, ''))} />
                   </Campo>
                   <Campo etiqueta="N.º de factura (opcional)">
@@ -586,20 +614,21 @@ export function Inventario() {
           )}
         </Modal>
       )}
-      {conteoExcel && <ConteoExcel onCerrar={() => setConteoExcel(false)} onTerminado={() => { cargar(); setVersion((v) => v + 1); }} />}
+      {conteoExcel && <ConteoExcel onCerrar={() => setConteoExcel(false)} onTerminado={() => cargar()} />}
     </div>
   );
 }
 
 // ───────────────────────── Turnos ─────────────────────────
-const isoDia = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const fechaHora = (v?: string | null) => (v ? new Date(v).toLocaleString('es', { dateStyle: 'short', timeStyle: 'short' }) : '—');
 
 export function Turnos() {
   const [turnos, setTurnos] = useState<any[]>([]);
   const [usuarios, setUsuarios] = useState<{ id: string; nombre: string }[]>([]);
   const [detalle, setDetalle] = useState<ResumenTurno | null>(null);
-  const [filtro, setFiltro] = useState(() => ({ desde: isoDia(new Date(Date.now() - 7 * 86400000)), hasta: isoDia(new Date()), usuarioId: '' }));
+  const [q] = useSearchParams();
+  // Una caja abierta puede llevar varios días: al buscar abiertas no se limita la fecha
+  const [filtro, setFiltro] = useState(() => ({ desde: q.get('ver') === 'abiertos' ? '' : diaIso(diaRelativo(-7)), hasta: diaIso(new Date()), usuarioId: '', ver: q.get('ver') ?? '' }));
 
   const cargar = () => {
     const q = new URLSearchParams();
@@ -615,19 +644,20 @@ export function Turnos() {
   }, []);
   useEffect(cargar, [filtro]);
 
+  const visibles = turnos.filter((t) => (filtro.ver === 'abiertos' ? t.estado === 'ABIERTO' : filtro.ver === 'diferencia' ? t.diferencia !== null && Number(t.diferencia) !== 0 : true));
   const conDiferencia = turnos.filter((t) => t.diferencia !== null && Number(t.diferencia) !== 0);
   const sumaDiferencias = conDiferencia.reduce((s, t) => s + Number(t.diferencia), 0);
 
   return (
     <div className="space-y-4">
-      <EncabezadoPagina titulo="Cierres de caja" />
-      <div className="flex flex-wrap items-end gap-3 rounded-xl border bg-white p-3 max-sm:[&>label]:flex-1 max-sm:[&>label]:basis-[45%]">
-        <Campo etiqueta="Desde">
-          <input className={inputCls} type="date" value={filtro.desde} onChange={(e) => setFiltro({ ...filtro, desde: e.target.value })} />
-        </Campo>
-        <Campo etiqueta="Hasta">
-          <input className={inputCls} type="date" value={filtro.hasta} onChange={(e) => setFiltro({ ...filtro, hasta: e.target.value })} />
-        </Campo>
+      <EncabezadoPagina titulo="Cierres de caja" ayuda="Turnos de cada cajero y si la caja cuadró" />
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+        <Indicador t="Turnos" v={String(turnos.length)} />
+        <Indicador t="Cajas abiertas" v={String(turnos.filter((t) => t.estado === 'ABIERTO').length)} />
+        <Indicador t="Con diferencia" v={String(conDiferencia.length)} />
+        <Indicador t="Diferencia total" v={dinero(sumaDiferencias)} sub={sumaDiferencias < 0 ? 'Faltó dinero' : sumaDiferencias > 0 ? 'Sobró dinero' : 'Cuadrado'} tono={sumaDiferencias < 0 ? 'perdida' : undefined} />
+      </div>
+      <Periodo desde={filtro.desde} hasta={filtro.hasta} onCambio={(desde, hasta) => setFiltro({ ...filtro, desde, hasta })}>
         <Campo etiqueta="Cajero">
           <select className={inputCls} value={filtro.usuarioId} onChange={(e) => setFiltro({ ...filtro, usuarioId: e.target.value })}>
             <option value="">Todos</option>
@@ -638,21 +668,19 @@ export function Turnos() {
             ))}
           </select>
         </Campo>
-        <div className="text-sm text-slate-600 sm:ml-auto">
-          {turnos.length} turnos · {conDiferencia.length} con diferencia
-          {conDiferencia.length > 0 && (
-            <>
-              {' '}
-              · neto <b className={sumaDiferencias < 0 ? 'text-red-700' : 'text-amber-900'}>{dinero(sumaDiferencias)}</b>
-            </>
-          )}
-        </div>
-      </div>
+        <Campo etiqueta="Mostrar">
+          <select className={inputCls} value={filtro.ver} onChange={(e) => setFiltro({ ...filtro, ver: e.target.value })}>
+            <option value="">Todos los turnos</option>
+            <option value="abiertos">Cajas abiertas</option>
+            <option value="diferencia">Con diferencia</option>
+          </select>
+        </Campo>
+      </Periodo>
       <Tabla
         marco
-        filas={turnos}
+        filas={visibles}
         clave={(t) => t.id}
-        vacio="No hay turnos en este período"
+        vacio="No hay turnos en este periodo"
         onFila={(t) =>
           get<ResumenTurno>(`/turnos/${t.id}/resumen`)
             .then(setDetalle)

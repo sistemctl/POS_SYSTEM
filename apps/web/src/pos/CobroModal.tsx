@@ -4,6 +4,7 @@ import { calcularPago, type MetodoPago, type PagoInput } from '@pos/shared';
 import { dinero } from '../lib/config';
 import { useParametros } from '../store/parametros';
 import { Boton, Modal, NumPad } from '../components/ui';
+import { ElegirCliente, type ClienteFiado } from './ElegirCliente';
 import { METODOS_PAGO } from './metodos';
 
 /**
@@ -17,7 +18,7 @@ export function CobroModal({
   procesando,
 }: {
   total: string;
-  onCobrar: (pagos: PagoInput[]) => void;
+  onCobrar: (pagos: PagoInput[], clienteId?: string) => void;
   onCerrar: () => void;
   procesando: boolean;
 }) {
@@ -32,6 +33,10 @@ export function CobroModal({
   const [metodo, setMetodo] = useState<MetodoPago>(METODOS[0]?.id ?? 'EFECTIVO');
   const [monto, setMonto] = useState('');
   const [referencia, setReferencia] = useState('');
+  const [cliente, setCliente] = useState<ClienteFiado | null>(null);
+  const [eligiendo, setEligiendo] = useState(false);
+  /** El cliente solo acompaña a la venta si algo quedó fiado */
+  const cobrar = (lista: PagoInput[]) => onCobrar(lista, lista.some((x) => x.metodo === 'FIADO') ? cliente?.id : undefined);
 
   const res = useMemo(() => calcularPago(total, pagos.length ? pagos : [{ metodo: 'EFECTIVO', monto: '0.01' }], dec), [total, pagos, dec]);
   const pagado = pagos.reduce((s, x) => s.plus(x.monto), new Decimal(0));
@@ -48,6 +53,7 @@ export function CobroModal({
     if (procesando || enviado.current) return;
     const v = new Decimal(m || 0);
     if (v.lte(0)) return;
+    if (met === 'FIADO' && !cliente) return setEligiendo(true);
     // Pagos no efectivo: como máximo lo que falta
     const final = met !== 'EFECTIVO' ? Decimal.min(v, faltante) : v;
     if (final.lte(0)) return;
@@ -57,7 +63,7 @@ export function CobroModal({
     setReferencia('');
     if (rapido && pagos.length === 0 && calcularPago(total, nuevos, dec).valido) {
       enviado.current = true;
-      onCobrar(nuevos);
+      cobrar(nuevos);
     }
   };
 
@@ -67,6 +73,18 @@ export function CobroModal({
   }, [procesando]);
 
   const exacto = () => agregar(faltante.toFixed(dec));
+
+  if (eligiendo)
+    return (
+      <Modal titulo="¿A quién se le fía?" onCerrar={() => setEligiendo(false)} ancho="max-w-4xl">
+        <ElegirCliente
+          onElegir={(c) => {
+            setCliente(c);
+            setEligiendo(false);
+          }}
+        />
+      </Modal>
+    );
 
   return (
     <Modal titulo="Cobrar" onCerrar={procesando ? undefined : onCerrar} ancho="max-w-5xl">
@@ -122,6 +140,18 @@ export function CobroModal({
                 </div>
                 <div className="mt-1 text-sm text-slate-500">¿Otro valor? Escríbalo en el teclado de la derecha y toque «Aceptar».</div>
               </>
+            ) : metodo === 'FIADO' ? (
+              <>
+                <div className="mb-2 text-lg font-semibold text-slate-800">2. ¿A quién se le fía?</div>
+                <Boton className="mb-2 h-14 w-full text-lg" disabled={procesando || pagos.some((x) => x.metodo === 'FIADO')} onClick={() => setEligiendo(true)}>
+                  {cliente ? `${cliente.nombre}${cliente.saldo > 0 ? ` (ya debe ${dinero(cliente.saldo)})` : ''}` : 'Elegir cliente'}
+                </Boton>
+                {cliente && (
+                  <Boton variante="primario" className="h-16 w-full text-xl" onClick={exacto} disabled={faltante.lte(0) || procesando}>
+                    Dejar fiado {dinero(faltante.toFixed(dec))}
+                  </Boton>
+                )}
+              </>
             ) : (
               <>
                 <div className="mb-2 text-lg font-semibold text-slate-800">2. Confirme el pago con {nombreMetodo}</div>
@@ -174,7 +204,7 @@ export function CobroModal({
             onChange={setMonto}
             decimales={dec > 0}
             varianteEnter="neutro"
-            onEnter={() => (monto ? agregar(monto, metodo, false) : listo && !procesando && onCobrar(pagos))}
+            onEnter={() => (monto ? agregar(monto, metodo, false) : listo && !procesando && cobrar(pagos))}
           />
           {procesando ? (
             <div className="rounded-xl bg-slate-100 p-4 text-center text-xl font-semibold">Registrando venta…</div>
@@ -189,7 +219,7 @@ export function CobroModal({
             variante="primario"
             className={`h-20 w-full text-2xl ${listo ? 'ring-4 ring-marca-100' : ''}`}
             disabled={!listo || procesando}
-            onClick={() => onCobrar(pagos)}
+            onClick={() => cobrar(pagos)}
           >
             {procesando ? 'Registrando…' : 'Finalizar venta'}
           </Boton>
