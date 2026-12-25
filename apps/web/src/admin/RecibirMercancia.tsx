@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { costoPorCaja, costoPorUnidad, enCajas, PERMISOS } from '@pos/shared';
+import { costoPorCaja, costoPorPeso, costoPorUnidad, enCajas, PERMISOS, unidadCosto, unidadVentaPeso } from '@pos/shared';
 import { ApiError, get, post } from '../lib/api';
 import { dinero } from '../lib/config';
 import { confirmarCostos } from '../lib/costos';
@@ -7,6 +7,7 @@ import { CAJA_VACIA, CamposCaja, CantidadCajas, revisarCaja, type DatosCaja } fr
 import { useParametros } from '../store/parametros';
 import { usePermiso } from '../store/sesion';
 import { Boton, Campo, EncabezadoPagina, inputCls, Modal, NumPad, toast } from '../components/ui';
+import { BotonRapido } from '../components/Periodo';
 import { IconoBasura, IconoCamara, IconoMas } from '../components/iconos';
 import { useModoServidor } from './AdminLayout';
 import { Camara, pitido } from './AltaRapida';
@@ -23,6 +24,8 @@ interface Linea {
   precio?: string;
   /** Se vende por caja: la cantidad y el costo se guardan por unidad, pero se muestran y escriben por caja */
   caja?: number;
+  /** Por peso: total pagado. Si está, el costo sale de dividirlo entre la cantidad */
+  pagado?: string;
 }
 interface Borrador {
   lineas: Linea[];
@@ -64,6 +67,8 @@ function escribir(key: string, v: unknown) {
   }
 }
 const num = (v: string) => v.replace(',', '.').replace(/[^0-9.]/g, '');
+/** Con el total pagado escrito, el costo se recalcula cada vez que cambia el peso */
+const conCosto = (l: Linea): Linea => (l.pagado ? { ...l, costo: costoPorPeso(l.pagado, l.cantidad) } : l);
 const cant = (v: string | number) => Number(v || 0).toLocaleString('es', { maximumFractionDigits: 3 });
 
 /**
@@ -81,7 +86,7 @@ export default function RecibirMercancia() {
   const [buscando, setBuscando] = useState(false);
   const [resultados, setResultados] = useState<any[] | null>(null);
   const [nuevo, setNuevo] = useState<Nuevo | null>(null);
-  const [editar, setEditar] = useState<{ i: number; campo: 'cantidad' | 'costo'; valor: string } | null>(null);
+  const [editar, setEditar] = useState<{ i: number; campo: 'cantidad' | 'costo' | 'pagado'; valor: string } | null>(null);
   const [camara, setCamara] = useState(false);
   const [guardando, setGuardando] = useState(false);
   const [categorias, setCategorias] = useState<any[]>([]);
@@ -105,7 +110,7 @@ export default function RecibirMercancia() {
     const una = caja && prod.esCaja !== false ? caja : 1;
     let linea: Linea;
     if (previa) {
-      linea = prod.pesable && !cantidad ? previa : { ...previa, cantidad: String(Number(previa.cantidad || 0) + Number(cantidad ?? una)) };
+      linea = prod.pesable && !cantidad ? previa : conCosto({ ...previa, cantidad: String(Number(previa.cantidad || 0) + Number(cantidad ?? una)) });
     } else {
       linea = {
         productoId: prod.id,
@@ -190,7 +195,7 @@ export default function RecibirMercancia() {
     const imp = impuestos.find((i) => i.codigo === nuevo.impuestoCodigo) ?? impuestos[0];
     const codigoBarras = nuevo.codigo.trim();
     const caja = nuevo.porCaja ? revisarCaja(nuevo.caja, nuevo.nombre, nuevo.precio) : null;
-    if (nuevo.porCaja ? !caja : !confirmarCostos([nuevo])) return;
+    if (nuevo.porCaja ? !caja : !confirmarCostos([{ ...nuevo, unidad: 'KG' }])) return;
     const costo = caja ? (Number(caja.costo) > 0 ? caja.costo : '') : nuevo.costo;
     const deCaja = !!caja && nuevo.codigoEsCaja && !!codigoBarras;
     setGuardando(true);
@@ -221,12 +226,17 @@ export default function RecibirMercancia() {
     }
   };
 
-  const cambiar = (i: number, cambios: Partial<Linea>) => setB((x) => ({ ...x, lineas: x.lineas.map((l, j) => (j === i ? { ...l, ...cambios } : l)) }));
+  const cambiar = (i: number, cambios: Partial<Linea>) => setB((x) => ({ ...x, lineas: x.lineas.map((l, j) => (j === i ? conCosto({ ...l, ...cambios }) : l)) }));
   const aceptarEdicion = () => {
     if (!editar) return;
-    const n = b.lineas[editar.i]?.caja;
+    const linea = b.lineas[editar.i];
+    const n = linea?.caja;
     const valor = editar.campo === 'costo' && n && editar.valor ? costoPorUnidad(editar.valor, n) : editar.valor;
-    cambiar(editar.i, { [editar.campo]: valor });
+    if (editar.campo === 'pagado') {
+      // Vacío sin haber escrito antes un total: se deja el costo que ya tenía
+      if (Number(valor) > 0) cambiar(editar.i, { pagado: valor });
+      else if (linea?.pagado) cambiar(editar.i, { pagado: undefined, costo: '' });
+    } else cambiar(editar.i, editar.campo === 'costo' ? { costo: valor, pagado: undefined } : { cantidad: valor });
     setEditar(null);
     foco();
   };
@@ -372,7 +382,7 @@ export default function RecibirMercancia() {
                 )}
                 <button type="button" className="btn-touch h-14 min-w-[6rem] border border-slate-300 bg-white px-3 text-2xl font-bold" onClick={() => setEditar({ i, campo: 'cantidad', valor: l.cantidad })}>
                   {!l.cantidad ? '?' : l.caja ? <span className="text-lg">{enCajas(l.cantidad, l.caja)}</span> : cant(l.cantidad)}
-                  {l.pesable && <span className="ml-1 text-sm font-normal">kg</span>}
+                  {l.pesable && <span className="ml-1 text-sm font-normal">{unidadVentaPeso(l.unidad).toLowerCase()}</span>}
                 </button>
                 {!l.pesable && (
                   <button type="button" className="btn-touch h-14 w-14 border border-slate-300 bg-white text-2xl" onClick={() => sumar(i, 1)}>
@@ -380,8 +390,8 @@ export default function RecibirMercancia() {
                   </button>
                 )}
               </div>
-              <button type="button" className="btn-touch h-14 w-32 border border-slate-300 bg-white px-2 text-right text-base" onClick={() => setEditar({ i, campo: 'costo', valor: l.costo && l.caja ? costoPorCaja(l.costo, l.caja) : l.costo })}>
-                <span className="block text-xs text-slate-500">{l.caja ? 'costo caja' : 'costo c/u'}</span>
+              <button type="button" className="btn-touch h-14 w-32 border border-slate-300 bg-white px-2 text-right text-base" onClick={() => setEditar(l.pesable ? { i, campo: 'pagado', valor: l.pagado ?? '' } : { i, campo: 'costo', valor: l.costo && l.caja ? costoPorCaja(l.costo, l.caja) : l.costo })}>
+                <span className="block text-xs text-slate-500">{l.caja ? 'costo caja' : l.pesable ? `costo ${unidadCosto(l).split(' ')[1]}` : 'costo c/u'}</span>
                 {l.costo ? dinero(l.caja ? costoPorCaja(l.costo, l.caja) : l.costo) : '—'}
               </button>
               <div className="ml-auto text-right font-semibold sm:w-28">{l.costo ? dinero(Number(l.cantidad || 0) * Number(l.costo)) : ''}</div>
@@ -423,7 +433,7 @@ export default function RecibirMercancia() {
 
       {/* Teclado para cantidad / costo */}
       {editar && (
-        <Modal titulo={`${editar.campo === 'cantidad' ? 'Cantidad' : b.lineas[editar.i]?.caja ? 'Costo de la caja' : 'Costo por unidad'} · ${b.lineas[editar.i]?.nombre ?? ''}`} onCerrar={() => setEditar(null)} ancho="max-w-sm">
+        <Modal titulo={`${editar.campo === 'cantidad' ? 'Cantidad' : editar.campo === 'pagado' ? 'Total pagado' : b.lineas[editar.i]?.pesable ? `Costo de ${unidadCosto(b.lineas[editar.i])}` : b.lineas[editar.i]?.caja ? 'Costo de la caja' : 'Costo por unidad'} · ${b.lineas[editar.i]?.nombre ?? ''}`} onCerrar={() => setEditar(null)} ancho="max-w-sm">
           {editar.campo === 'cantidad' && b.lineas[editar.i]?.caja ? (
             <div className="space-y-4">
               <CantidadCajas autoFocus unidades={b.lineas[editar.i].caja!} inicial={editar.valor} onChange={(valor) => setEditar({ ...editar, valor })} />
@@ -433,6 +443,27 @@ export default function RecibirMercancia() {
             </div>
           ) : (
           <div className="space-y-3">
+            {editar.campo !== 'cantidad' && b.lineas[editar.i]?.pesable && (
+              <>
+                <div className="grid grid-cols-2 gap-2">
+                  <BotonRapido activo={editar.campo === 'pagado'} onClick={() => setEditar({ i: editar.i, campo: 'pagado', valor: b.lineas[editar.i].pagado ?? '' })}>
+                    Total pagado
+                  </BotonRapido>
+                  <BotonRapido activo={editar.campo === 'costo'} onClick={() => setEditar({ i: editar.i, campo: 'costo', valor: b.lineas[editar.i].costo })}>
+                    {`Costo de ${unidadCosto(b.lineas[editar.i])}`}
+                  </BotonRapido>
+                </div>
+                {editar.campo === 'pagado' && (
+                  <p className="text-center text-slate-700">
+                    {!(Number(b.lineas[editar.i].cantidad) > 0)
+                      ? 'El costo se calcula cuando escriba el peso.'
+                      : costoPorPeso(editar.valor, b.lineas[editar.i].cantidad)
+                        ? `Sale a ${dinero(costoPorPeso(editar.valor, b.lineas[editar.i].cantidad))} ${unidadCosto(b.lineas[editar.i])}`
+                        : `Lo que pagó por ${cant(b.lineas[editar.i].cantidad)} ${unidadVentaPeso(b.lineas[editar.i].unidad).toLowerCase()}`}
+                  </p>
+                )}
+              </>
+            )}
             <input
               className={`${inputCls} w-full text-center text-3xl`}
               inputMode="decimal"
@@ -448,7 +479,7 @@ export default function RecibirMercancia() {
             <NumPad
               valor={editar.valor}
               onChange={(v) => setEditar({ ...editar, valor: v })}
-              decimales={editar.campo === 'costo' || !!b.lineas[editar.i]?.pesable || b.lineas[editar.i]?.unidad !== 'UND'}
+              decimales={editar.campo !== 'cantidad' || !!b.lineas[editar.i]?.pesable || b.lineas[editar.i]?.unidad !== 'UND'}
               onEnter={aceptarEdicion}
             />
           </div>
@@ -501,7 +532,7 @@ export default function RecibirMercancia() {
               <Campo etiqueta={`Precio de venta${nuevo.pesable ? ' (kg)' : ''}`}>
                 <input className={`${inputCls} w-full text-xl font-bold`} inputMode="decimal" value={nuevo.precio} onChange={(e) => setNuevo({ ...nuevo, precio: num(e.target.value) })} />
               </Campo>
-              <Campo etiqueta="Costo (opcional)">
+              <Campo etiqueta={nuevo.pesable ? 'Costo de un kilo (opcional)' : 'Costo (opcional)'}>
                 <input className={`${inputCls} w-full`} inputMode="decimal" value={nuevo.costo} onChange={(e) => setNuevo({ ...nuevo, costo: num(e.target.value) })} />
               </Campo>
               <Campo etiqueta={`Llegaron${nuevo.pesable ? ' (kg)' : ''}`}>

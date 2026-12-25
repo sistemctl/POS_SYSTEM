@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
-import { estadoCosto } from '@pos/shared';
+import { convertirPeso, costoPorPeso, estadoCosto, unidadCosto, unidadVentaPeso } from '@pos/shared';
 import { useSearchParams } from 'react-router-dom';
 import { get, post, put } from '../lib/api';
 import { dinero } from '../lib/config';
 import { confirmarCostos } from '../lib/costos';
 import { rangosRapidos } from '../lib/fechas';
 import { CAJA_VACIA, CamposCaja, revisarCaja, type DatosCaja } from '../components/Cajas';
-import { Boton, EncabezadoPagina, Etiqueta, Indicador, inputCls, Modal, toast } from '../components/ui';
+import { Boton, Campo, EncabezadoPagina, Etiqueta, Indicador, inputCls, Modal, toast } from '../components/ui';
 import { BotonRapido, Periodo } from '../components/Periodo';
 
 const MOTIVO = { sin: 'Sin costo', mayor: 'Mayor que el precio', bajo: 'Demasiado bajo', ok: '' };
@@ -36,6 +36,7 @@ function Productos() {
   const [nuevos, setNuevos] = useState<Record<string, string>>({});
   const [guardando, setGuardando] = useState(false);
   const [caja, setCaja] = useState<any | null>(null);
+  const [bulto, setBulto] = useState<any | null>(null);
   const cargar = () =>
     get<any[]>('/inventario/stock')
       .then((x) => setLista(x.map((p) => ({ ...p, estado: estadoCosto(p.costo, p.precio) })).filter((p) => p.estado !== 'ok')))
@@ -49,7 +50,7 @@ function Productos() {
   const cambios = filas.filter((p) => Number(nuevos[p.id]) > 0);
 
   const guardar = async () => {
-    if (!confirmarCostos(cambios.map((p) => ({ nombre: p.nombre, costo: nuevos[p.id], precio: p.precio })))) return;
+    if (!confirmarCostos(cambios.map((p) => ({ nombre: p.nombre, costo: nuevos[p.id], precio: p.precio, pesable: p.pesable, unidad: p.unidad })))) return;
     setGuardando(true);
     try {
       await put('/costos', { items: cambios.map((p) => ({ id: p.id, costo: nuevos[p.id] })) });
@@ -68,7 +69,7 @@ function Productos() {
   return (
     <>
       <p className="text-slate-700">
-        Escriba lo que le cuesta <b>una unidad</b>. Si el costo es el de la caja completa, toque «Es una caja» y el sistema hace la división.
+        Escriba lo que le cuesta <b>una unidad</b>, o <b>un kilo</b> si se vende por peso. Si solo sabe lo que pagó por la caja o el bulto, toque el botón y el sistema hace la división.
       </p>
       <div className="overflow-hidden rounded-xl border bg-white">
         {filas.map((p) => (
@@ -76,21 +77,20 @@ function Productos() {
             <span className="min-w-0 flex-1 basis-52">
               <span className="block font-medium text-slate-900">{p.nombre}</span>
               <span className="text-sm text-slate-600">
-                Precio {dinero(p.precio)} · costo {Number(p.costo) > 0 ? dinero(p.costo) : 'sin registrar'}
+                Precio {dinero(p.precio)}
+                {p.pesable && ` por ${unidadCosto(p).split(' ')[1]}`} · costo {Number(p.costo) > 0 ? dinero(p.costo) : 'sin registrar'}
               </span>
             </span>
             <Etiqueta tono={p.estado === 'mayor' ? 'error' : 'alerta'}>{MOTIVO[p.estado as keyof typeof MOTIVO]}</Etiqueta>
             <span className="flex items-center gap-3 max-sm:w-full max-sm:justify-between">
-              {!p.pesable && (
-                <Boton className="h-11 min-h-0" onClick={() => setCaja(p)}>
-                  Es una caja
-                </Boton>
-              )}
+              <Boton className="h-11 min-h-0" onClick={() => (p.pesable ? setBulto(p) : setCaja(p))}>
+                {p.pesable ? 'Lo compré por bulto' : 'Es una caja'}
+              </Boton>
               <input
                 className={`${inputCls} w-32 text-right`}
                 inputMode="decimal"
-                placeholder="Costo"
-                aria-label={`Costo de una unidad de ${p.nombre}`}
+                placeholder={p.pesable ? `Costo ${unidadCosto(p).split(' ')[1]}` : 'Costo'}
+                aria-label={`Costo de ${unidadCosto(p)} de ${p.nombre}`}
                 value={nuevos[p.id] ?? ''}
                 onChange={(e) => setNuevos({ ...nuevos, [p.id]: e.target.value.replace(',', '.').replace(/[^0-9.]/g, '') })}
               />
@@ -108,6 +108,18 @@ function Productos() {
           }}
         />
       )}
+      {bulto && (
+        <PorBulto
+          producto={bulto}
+          onCerrar={() => setBulto(null)}
+          onGuardado={() => {
+            const { [bulto.id]: _, ...resto } = nuevos;
+            setNuevos(resto);
+            setBulto(null);
+            cargar();
+          }}
+        />
+      )}
       <div className="sticky bottom-0 -mx-4 flex items-center justify-between gap-3 border-t bg-white px-4 py-3 lg:-mx-6 lg:px-6">
         <span className="text-slate-600">{filas.length} por corregir</span>
         <Boton variante="primario" disabled={!cambios.length || guardando} onClick={guardar}>
@@ -115,6 +127,61 @@ function Productos() {
         </Boton>
       </div>
     </>
+  );
+}
+
+/** Costo de un producto por peso a partir de lo pagado por el bulto. El peso se pide siempre en kilos. */
+function PorBulto({ producto: p, onCerrar, onGuardado }: { producto: any; onCerrar: () => void; onGuardado: () => void }) {
+  const [f, setF] = useState({ pagado: '', kilos: '', danado: '' });
+  const [guardando, setGuardando] = useState(false);
+  const campo = (k: keyof typeof f) => ({
+    className: inputCls,
+    inputMode: 'decimal' as const,
+    value: f[k],
+    onChange: (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value.replace(',', '.').replace(/[^0-9.]/g, '') }),
+  });
+  const enVenta = (kg: string) => convertirPeso(Number(kg), 'KG', unidadVentaPeso(p.unidad));
+  const costo = costoPorPeso(f.pagado, enVenta(f.kilos), enVenta(f.danado));
+  const queda = Number(p.precio) - Number(costo);
+  const guardar = async () => {
+    if (!(Number(f.pagado) > 0)) return toast.error('Escriba cuánto pagó en total');
+    if (!(Number(f.kilos) > 0)) return toast.error('Escriba cuántos kilos llegaron');
+    if (!costo) return toast.error('Los kilos dañados deben ser menos que los que llegaron');
+    if (!confirmarCostos([{ nombre: p.nombre, costo, precio: p.precio, pesable: true, unidad: p.unidad }])) return;
+    setGuardando(true);
+    try {
+      await put('/costos', { items: [{ id: p.id, costo }] });
+      toast.ok('Costo guardado');
+      onGuardado();
+    } catch (e: any) {
+      toast.error(e.message);
+    } finally {
+      setGuardando(false);
+    }
+  };
+  return (
+    <Modal titulo={p.nombre} onCerrar={onCerrar}>
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <Campo etiqueta="¿Cuánto pagó en total?">
+          <input autoFocus {...campo('pagado')} />
+        </Campo>
+        <Campo etiqueta="¿Cuántos kilos llegaron?">
+          <input {...campo('kilos')} />
+        </Campo>
+        <Campo etiqueta="Kilos que se dañan (opcional)">
+          <input {...campo('danado')} />
+        </Campo>
+      </div>
+      <p className="mt-2 text-sm text-slate-600">Si lo dañado también lo registra como pérdida en el inventario, déjelo vacío para no contarlo dos veces.</p>
+      {costo && (
+        <p className="mt-3 text-slate-700">
+          Le cuesta <b>{dinero(costo)}</b> {unidadCosto(p)}. {queda < 0 ? 'Pierde' : 'Le quedan'} <b className={queda < 0 ? 'text-red-700' : 'text-marca-800'}>{dinero(Math.abs(queda))}</b>, sin descontar impuestos.
+        </p>
+      )}
+      <Boton variante="primario" className="mt-4 w-full" disabled={guardando} onClick={guardar}>
+        {guardando ? 'Guardando…' : 'Guardar costo'}
+      </Boton>
+    </Modal>
   );
 }
 

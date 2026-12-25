@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { costoPorCaja, costoPorUnidad, PERMISOS } from '@pos/shared';
+import { costoPorCaja, costoPorUnidad, PERMISOS, unidadCosto } from '@pos/shared';
 import { ApiError, del, get, post, put } from '../lib/api';
 import { dinero } from '../lib/config';
 import { confirmarCostos } from '../lib/costos';
@@ -356,7 +356,7 @@ export function Inventario() {
     if (!producto || !accion) return;
     if (cantidad === '' || (accion !== 'CONTEO' && Number(cantidad) <= 0)) return toast.error('Escriba la cantidad');
     const costoUnidad = costo && porCaja ? costoPorUnidad(costo, porCaja) : costo;
-    if (accion === 'ENTRADA' && !confirmarCostos([{ nombre: producto.nombre, costo: costoUnidad, precio: producto.precio }])) return;
+    if (accion === 'ENTRADA' && !confirmarCostos([{ nombre: producto.nombre, costo: costoUnidad, precio: producto.precio, pesable: producto.pesable, unidad: producto.unidad }])) return;
     setGuardando(true);
     try {
       if (accion === 'ENTRADA') {
@@ -555,7 +555,7 @@ export function Inventario() {
 
               {accion === 'ENTRADA' && (
                 <>
-                  <Campo etiqueta={porCaja ? `Costo de la caja de ${porCaja} (opcional)` : 'Costo por unidad (opcional)'}>
+                  <Campo etiqueta={porCaja ? `Costo de la caja de ${porCaja} (opcional)` : `Costo de ${unidadCosto(producto)} (opcional)`}>
                     <input className={`${inputCls} w-full`} inputMode="decimal" value={costo} onChange={(e) => setCosto(e.target.value.replace(',', '.').replace(/[^0-9.]/g, ''))} />
                   </Campo>
                   <Campo etiqueta="N.º de factura (opcional)">

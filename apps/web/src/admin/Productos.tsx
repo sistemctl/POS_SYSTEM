@@ -1,6 +1,6 @@
 import { useEffect, useState, useRef } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { costoPorCaja, PERMISOS } from '@pos/shared';
+import { costoPorCaja, PERMISOS, unidadCosto } from '@pos/shared';
 import { del, descargar, get, leerComoDataUrl, post, put, urlMedia } from '../lib/api';
 import { dinero } from '../lib/config';
 import { confirmarCostos } from '../lib/costos';
@@ -249,7 +249,7 @@ export default function Productos() {
       .filter(([, v]) => v.trim() !== '')
       .map(([sucursalId, v]) => ({ sucursalId, contado: v.trim().replace(',', '.') }));
     if (cambiosExistencia.some((c) => !(Number(c.contado) >= 0))) return toast.error('La existencia debe ser un número mayor o igual a 0');
-    if (f.forma !== 'CAJA' && !confirmarCostos([{ nombre: f.nombre, costo: body.costo, precio: f.precio }])) return;
+    if (f.forma !== 'CAJA' && !confirmarCostos([{ nombre: f.nombre, costo: body.costo, precio: f.precio, pesable: f.pesable, unidad: f.unidad }])) return;
     let r: any;
     try {
       r = editando.id ? await put(`/catalogo/productos/${editando.id}`, body) : await post('/catalogo/productos', body);
@@ -476,7 +476,7 @@ export default function Productos() {
             <Campo etiqueta="Precio de venta (con impuesto)">
               <input className={inputCls} type="number" step={parametros().regional.decimales === 0 ? '1' : '0.01'} value={f.precio} onChange={(e) => set('precio', e.target.value)} />
             </Campo>
-            <Campo etiqueta="Costo de una unidad">
+            <Campo etiqueta={`Costo de ${unidadCosto(f)}`}>
               <input className={inputCls} type="number" step="0.0001" value={f.costo} onChange={(e) => set('costo', e.target.value)} />
             </Campo>
             </>
